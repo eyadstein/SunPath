@@ -35,3 +35,6 @@ Open http://localhost:8000 (or use VS Code Live Server). Opening `index.html` di
 - Left drag: rotate · Right drag: pan · Wheel: zoom
 - Click a rooftop: place a panel
 - Hour / Month sliders: move the sun · Pause/Play: stop or resume time
+
+## Textures
+`textures/sand.png` is generated procedurally with a short PowerShell script (random noise on a sand-coloured base). It is our own work, with no external source and no licence restrictions.
