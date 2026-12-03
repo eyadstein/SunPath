@@ -23,7 +23,7 @@ Three.js r170, loaded from a CDN (internet needed). No installation required.
 ## Run
 
 ```bash
-git clone https://github.com/OmarKhalafallah/SunPath.git
+git clone https://github.com/eyadstein/SunPath.git
 cd SunPath
 python3 server.py
 ```
