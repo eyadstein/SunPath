@@ -53,7 +53,8 @@ export function initPanels(scene, camera, renderer, city) {
   function addPanel(point) {
     const mesh = new THREE.Mesh(
       geometry,
-      new THREE.MeshPhongMaterial({ color: SUNLIT_COLOR, shininess: 80, specular: 0x555555 })
+      // emissive keeps the red/green status visible even when no light reaches the panel
+      new THREE.MeshPhongMaterial({ color: SHADED_COLOR, emissive: SHADED_COLOR, emissiveIntensity: 0.6, shininess: 80, specular: 0x555555 })
     );
     mesh.position.set(point.x, point.y + ROOF_LIFT, point.z);
     mesh.rotation.x = TILT;
@@ -71,12 +72,19 @@ export function initPanels(scene, camera, renderer, city) {
     // --- Shade check (raycasting #2), every frame -----------------------------
     update(sunDir) {
       for (const panel of panels) {
-        origin.copy(panel.mesh.position).addScaledVector(sunDir, RAY_OFFSET);
-        shadeRay.set(origin, sunDir); // sunDir is a unit vector toward the sun
-        const shaded = shadeRay.intersectObjects(city.obstacles, true).length > 0; // true: look inside tree groups
+        const facing = panel.normal.dot(sunDir); // > 0 when the sun is in front of the panel
+        // Lit only if the sun is above the horizon, in front of the panel, and nothing blocks it
+        let lit = sunDir.y > 0 && facing > 0;
+        if (lit) {
+          origin.copy(panel.mesh.position).addScaledVector(sunDir, RAY_OFFSET);
+          shadeRay.set(origin, sunDir); // sunDir is a unit vector toward the sun
+          lit = shadeRay.intersectObjects(city.obstacles, true).length === 0; // true: look inside tree groups
+        }
 
-        panel.power = shaded ? 0 : PANEL_PEAK_KW * Math.max(0, panel.normal.dot(sunDir));
-        panel.mesh.material.color.setHex(shaded ? SHADED_COLOR : SUNLIT_COLOR);
+        panel.power = lit ? PANEL_PEAK_KW * facing : 0;
+        const color = lit ? SUNLIT_COLOR : SHADED_COLOR;
+        panel.mesh.material.color.setHex(color);
+        panel.mesh.material.emissive.setHex(color);
       }
     },
     getTotalPowerKW() {
