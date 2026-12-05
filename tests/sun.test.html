@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>sun.js check</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Open http://localhost:8000/tests/sun.test.html while server.py runs -->
+  <pre id="out">running...</pre>
+  <script type="module">
+    import { sunPosition } from '../js/sun.js';
+
+    const deg = (r) => r * 180 / Math.PI;
+    const at = (month, hour) => {
+      const { altitude, azimuth } = sunPosition(month, hour);
+      return { alt: deg(altitude), az: deg(azimuth) };
+    };
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+    // Known facts for Cairo (30.04° N), times in solar time
+    const checks = [
+      ['June noon: sun almost overhead (90 - 30.04 + 23.45 = 83.4°)', near(at(6, 12).alt, 83.4, 0.5)],
+      ['December noon: sun low (90 - 30.04 - 23.45 = 36.5°)', near(at(12, 12).alt, 36.5, 0.5)],
+      ['Noon: sun due south (azimuth 180°)', near(at(3, 12).az, 180, 0.01)],
+      ['Morning: sun in the east (azimuth 0°–180°)', at(6, 9).az > 0 && at(6, 9).az < 180],
+      ['Afternoon: sun in the west (azimuth 180°–360°)', at(6, 15).az > 180 && at(6, 15).az < 360],
+      ['10:00 and 14:00 have the same altitude', near(at(4, 10).alt, at(4, 14).alt, 1e-9)],
+      ['June 06:00: sun already up', at(6, 6).alt > 0],
+      ['December 06:00: sun still below the horizon', at(12, 6).alt < 0],
+    ];
+
+    document.getElementById('out').textContent = checks
+      .map(([name, ok]) => `${ok ? 'PASS' : 'FAIL'}  ${name}`)
+      .join('\n') + `\n\n${checks.every(([, ok]) => ok) ? 'ALL PASS' : 'SOME FAILED'}`;
+  </script>
+</body>
+</html>
