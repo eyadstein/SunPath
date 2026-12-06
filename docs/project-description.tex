@@ -1,0 +1,128 @@
+% SunPath – Phase 1 Project Description (CSCI452, Fall 2026)
+% Compile from the docs/ folder:  tectonic project-description.tex   (or pdflatex)
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+\graphicspath{{../screenshots/}}
+\setlist{itemsep=2pt, topsep=4pt}
+\emergencystretch=2em % long code names wrap instead of overflowing
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries SunPath: Rooftop Solar Simulator for Cairo}\\[4pt]
+  {\large CSCI452 Computer Graphics \,·\, Nile University \,·\, Fall 2026}\\[2pt]
+  Phase 1 Project Description
+\end{center}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Member} & \textbf{ID} & \textbf{Responsibility} \\
+\midrule
+Omar Walid Khalafallah & 231000554 & Scene setup, render loop, UI and energy HUD \\
+Eyad Ahmed & 231000644 & City builder, module integration \\
+Ahmed Khaled Shalaby & 231000514 & Sun path, lighting and shadows, README \\
+Ahmed Wesam Ghaith & 23100100 & Solar panels, raycasting, this document \\
+\bottomrule
+\end{tabular}
+
+Repository: \url{https://github.com/eyadstein/SunPath}
+\end{center}
+
+\section{Project Idea}
+SunPath is an interactive Three.js scene of a small Cairo neighbourhood. The sun moves along its real
+path for Cairo's latitude ($30.04^\circ$\,N), so building shadows change with the hour and the month.
+The user clicks a rooftop to place a solar panel. Each frame, a ray from every panel toward the sun
+decides whether the panel is sunlit (green) or shaded (red), and the HUD shows the total power and
+the energy collected today.
+
+\section{Objectives}
+\begin{itemize}
+  \item Show how sun position and nearby buildings decide whether a rooftop gets sunlight.
+  \item Compute the sun direction from real formulas (declination and hour angle), not a fixed orbit.
+  \item Use raycasting twice: mouse picking to place panels, and sun rays to test for shade.
+  \item Give live feedback: panel colour, power in kW, and energy in kWh.
+  \item Keep the code modular, with one file per component.
+\end{itemize}
+
+\section{Theme}
+A low-rise Cairo block: 16 sand-coloured buildings on a $4\times4$ grid with fixed heights
+(6–30\,m), rooftop water tanks, and street trees on a sand-textured ground. The palette uses warm
+sand tones (\texttt{0xE9D8A6}, \texttt{0xD4A373}), a sky blue background (\texttt{0x87CEEB}), and two
+status colours for the panels: green \texttt{0x2A9D8F} (sunlit) and red \texttt{0xE63946} (shaded).
+One scene unit is one metre.
+
+\section{Implementation Steps}
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Scene bootstrap} (\texttt{main.js}, Omar). Scene, \texttt{PerspectiveCamera},
+        \texttt{WebGLRenderer} with soft shadow maps, \texttt{OrbitControls}, a
+        \texttt{requestAnimationFrame} loop, and window resize handling.
+  \item \textbf{City builder} (\texttt{city.js}, Eyad). Textured ground (\texttt{PlaneGeometry} +
+        \texttt{sand.png}), buildings and roofs (\texttt{BoxGeometry}), water tanks
+        (\texttt{CylinderGeometry}), trees (\texttt{CylinderGeometry} + \texttt{ConeGeometry} in a
+        \texttt{Group}). Exports \texttt{roofs} and \texttt{obstacles} for the other modules.
+  \item \textbf{Sun path and lighting} (\texttt{sun.js}, Shalaby). Month and hour give the
+        declination and hour angle, then the sun's altitude and azimuth, then a unit direction
+        vector. A \texttt{DirectionalLight} casts the shadows, a \texttt{HemisphereLight} fills the
+        sky, and a glowing sphere marks the sun.
+  \item \textbf{Solar panels and shade raycasting} (\texttt{panels.js}, Wessam). Each roof is split
+        into $5\times8$ slots; slots under water tanks are removed with \texttt{Box3} tests. A click
+        is turned into a ray (\texttt{Raycaster.setFromCamera}) and places a tilted
+        \texttt{MeshPhongMaterial} panel in the slot it hits. Every frame, a ray from each panel
+        toward the sun checks the obstacles: no hit means sunlit, with
+        $P = 0.4\,\mathrm{kW}\cdot\max(0,\ \vec n\cdot\vec s)$.
+  \item \textbf{UI and energy HUD} (\texttt{ui.js}, Omar). Hour and month sliders, play/pause, and
+        live power (kW) and energy (kWh).
+  \item \textbf{Integration and testing} (Eyad). Connect all modules in the render loop and check
+        every course requirement.
+  \item \textbf{Documentation} (Shalaby, Wessam). README, screenshots, and this document.
+\end{enumerate}
+
+\section{Screenshots}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{1-overview.png}
+  \caption{The neighbourhood at 15:00 in June: real sun direction, live building shadows, and
+           panels on a rooftop.}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{2-roof-grid.png}
+  \caption{Hovering a roof shows its slot grid; panels snap into slots, and the slots under the water
+           tank are left out.}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{3-shade.png}
+  \caption{17:30 in June: the taller building to the west shades part of the roof. Panels in its
+           shadow turn red (0\,kW); the rest stay green.}
+\end{figure}
+
+\section{Course Requirements}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Requirement} & \textbf{How SunPath meets it} \\
+\midrule
+Scene, camera, renderer & \texttt{main.js} \\
+Render loop & \texttt{requestAnimationFrame} updates the clock, sun, panels and HUD \\
+Camera interaction & \texttt{OrbitControls}: rotate, pan, zoom \\
+4+ geometries & Box, Plane, Cylinder, Cone, Sphere \\
+2+ light types & \texttt{DirectionalLight}, \texttt{HemisphereLight} \\
+Shadows & Enabled on the renderer, the sun light, buildings, tanks, trees and panels \\
+3+ material types & Standard, Lambert, Phong, Basic \\
+Texture & \texttt{textures/sand.png} on the ground \\
+Continuous animation & The sun moves across the sky as the simulated clock runs \\
+Raycasting & Click to place panels; per-frame shade rays toward the sun \\
+Hex colour palette & All colours defined as \texttt{0xRRGGBB} \\
+\bottomrule
+\end{tabularx}
+
+\end{document}
