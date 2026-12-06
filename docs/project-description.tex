@@ -10,6 +10,7 @@
 \usepackage{parskip}
 \graphicspath{{../screenshots/}}
 \setlist{itemsep=2pt, topsep=4pt}
+\emergencystretch=2em % long code names wrap instead of overflowing
 
 \begin{document}
 
@@ -75,7 +76,7 @@ One scene unit is one metre.
         is turned into a ray (\texttt{Raycaster.setFromCamera}) and places a tilted
         \texttt{MeshPhongMaterial} panel in the slot it hits. Every frame, a ray from each panel
         toward the sun checks the obstacles: no hit means sunlit, with
-        $P = 0.4\,\text{kW}\cdot\max(0,\ \vec n\cdot\vec s)$.
+        $P = 0.4\,\mathrm{kW}\cdot\max(0,\ \vec n\cdot\vec s)$.
   \item \textbf{UI and energy HUD} (\texttt{ui.js}, Omar). Hour and month sliders, play/pause, and
         live power (kW) and energy (kWh).
   \item \textbf{Integration and testing} (Eyad). Connect all modules in the render loop and check
