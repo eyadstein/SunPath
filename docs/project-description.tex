@@ -3,6 +3,7 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[margin=2.2cm]{geometry}
 \usepackage{graphicx}
+\usepackage{float}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{enumitem}
@@ -85,23 +86,23 @@ One scene unit is one metre.
 \end{enumerate}
 
 \section{Screenshots}
-\begin{figure}[h]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=0.85\linewidth]{1-overview.png}
+  \includegraphics[width=0.72\linewidth]{1-overview.png}
   \caption{The neighbourhood at 15:00 in June: real sun direction, live building shadows, and
            panels on a rooftop.}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=0.85\linewidth]{2-roof-grid.png}
+  \includegraphics[width=0.72\linewidth]{2-roof-grid.png}
   \caption{Hovering a roof shows its slot grid; panels snap into slots, and the slots under the water
            tank are left out.}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=0.85\linewidth]{3-shade.png}
+  \includegraphics[width=0.72\linewidth]{3-shade.png}
   \caption{17:30 in June: the taller building to the west shades part of the roof. Panels in its
            shadow turn red (0\,kW); the rest stay green.}
 \end{figure}
@@ -124,5 +125,13 @@ Raycasting & Click to place panels; per-frame shade rays toward the sun \\
 Hex colour palette & All colours defined as \texttt{0xRRGGBB} \\
 \bottomrule
 \end{tabularx}
+
+\section{Phase 2 Improvements}
+\begin{itemize}
+  \item \textbf{Better GUI.} A cleaner, clearer control panel for the hour, month, play/pause and
+        energy readouts.
+  \item \textbf{Roads and cars.} Roads and sidewalks between the buildings, with animated cars
+        driving on them (GitHub issues \#3 and \#7).
+\end{itemize}
 
 \end{document}
