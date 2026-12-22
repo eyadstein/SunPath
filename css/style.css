@@ -7,3 +7,97 @@
 .bottom-bar a{color:#9fc9d6;text-decoration:none}
 .bottom-bar a:hover{text-decoration:underline}
 @media(max-width:700px){.bottom-bar .attribution{display:inline}}
+
+/* Phase 7: responsive shell, loading/error states, investor views and tour */
+[hidden]{display:none!important}
+.topbar-actions{display:flex;align-items:center;gap:8px}
+#toggle-controls{display:none}
+.side-left{position:absolute;top:96px;left:28px;bottom:46px;width:300px;z-index:2;display:flex;flex-direction:column;gap:12px;pointer-events:none}
+.side-left>*{pointer-events:auto}
+.side-left .intro-card,.side-left .control-panel{position:static;width:auto}
+.side-left .intro-card{flex:0 0 auto;padding:13px 16px}
+.side-left .intro-card h1{font-size:24px;margin-bottom:6px}
+.side-left .intro-card>p:not(.eyebrow){font-size:10px;line-height:1.5}
+.side-left .legend{margin-top:8px;padding-top:7px}
+.side-left .control-panel{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:12px 14px}
+.side-left .control-panel .panel-title{margin-bottom:9px}
+.side-left .control-panel label{margin-top:8px}
+.side-left .control-panel .weather{margin-top:10px;padding-top:10px}
+
+.loading-overlay{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(circle at 50% 35%,#12323d,#061218 70%);opacity:1;visibility:visible;transition:opacity .35s ease,visibility .35s ease}
+body.ready .loading-overlay{opacity:0;visibility:hidden;pointer-events:none}
+.loading-box{width:min(360px,calc(100vw - 40px));padding:26px 24px;text-align:center;border:1px solid var(--edge);border-radius:14px;background:var(--glass);box-shadow:0 18px 50px #00000055}
+.loading-box strong{display:block;font:700 20px 'Playfair Display',serif;letter-spacing:-.4px}
+.loading-box small{display:block;margin-top:8px;color:var(--muted);font-size:10px;line-height:1.55}
+.loading-box button{margin-top:14px}
+.loader{width:30px;height:30px;margin:0 auto 14px;border:2px solid #ffffff22;border-top-color:var(--gold);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-overlay.slow .loader{border-top-color:#f08a7a}
+.loading-overlay.error .loader{display:none}
+.loading-overlay.error .loading-box strong{color:#ffb4a8}
+
+.link-button{background:none;border:0;padding:0;margin-top:4px;color:#9fc9d6;font:9px 'DM Mono',monospace;text-decoration:underline;cursor:pointer}
+.link-button:hover{color:#d7eef5}
+.weather.loading .weather-icon{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.weather.error .weather-icon{color:#f08a7a}
+.weather.error strong{color:#ffb4a8}
+.weather.error small{color:#d9b8b1}
+.energy-source-row{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.energy-source-row .disclaimer{flex:1;margin:0}
+.energy-source-row .link-button{flex:none;margin-top:0}
+#energy-source.loading{color:#b9cbc9}
+#energy-source.error{color:#ffb4a8}
+
+.view-row{display:flex;gap:6px;align-items:flex-end;margin-top:10px}
+.side-left .control-panel .view-row label{margin-top:0;flex:1}
+.view-row button{flex:none;padding:8px 9px}
+.wide-button{width:100%;margin-top:10px}
+
+.portfolio{right:28px;top:106px;width:340px;max-height:calc(100vh - 150px);overflow-y:auto;border-radius:12px;padding:20px;z-index:3}
+.portfolio h2{margin:0 0 6px;font-size:19px;letter-spacing:-.5px}
+.portfolio .inspector-block{margin:10px 0}
+.ranking-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:5px}
+.ranking-list li{display:flex;gap:5px;align-items:stretch}
+.ranking-main{flex:1;min-width:0;text-align:left;padding:6px 8px;border:1px solid var(--edge);border-radius:6px;background:#ffffff08;color:var(--ink);cursor:pointer}
+.ranking-main:hover{background:#ffffff12}
+.ranking-name{display:block;font:600 10px Manrope,sans-serif;color:#eef6f4}
+.ranking-meta{display:block;margin-top:2px;font:8px 'DM Mono',monospace;color:var(--muted);line-height:1.4}
+.ranking-add{flex:0 0 28px;border:1px solid var(--edge);border-radius:6px;background:#12303a99;color:var(--gold);font:600 15px Manrope,sans-serif;cursor:pointer}
+.ranking-add:hover{background:#204550}
+.ranking-add:disabled{opacity:.4;cursor:not-allowed}
+.compare-count{float:right;color:var(--gold);font:9px 'DM Mono',monospace;letter-spacing:0}
+.compare-wrap{overflow-x:auto;margin-top:6px}
+.compare-table{width:100%;border-collapse:collapse;font-size:9px}
+.compare-table th,.compare-table td{padding:5px 4px;border-bottom:1px solid #ffffff12;text-align:left;vertical-align:top}
+.compare-table thead th{position:relative;padding-right:18px;font:500 9px Manrope,sans-serif;color:#efc771}
+.compare-table tbody th{font:400 8px 'DM Mono',monospace;color:var(--muted);white-space:nowrap}
+.compare-table td{font:9px 'DM Mono',monospace;color:#dce9e7;min-width:86px}
+.compare-remove{position:absolute;right:0;top:2px;background:none;border:0;padding:0;color:var(--muted);font-size:14px;line-height:1;cursor:pointer}
+.compare-remove:hover{color:#ffb4a8}
+
+.tour-card{left:50%;bottom:46px;transform:translateX(-50%);width:min(470px,calc(100vw - 32px));padding:16px 18px;border-radius:12px;z-index:6}
+.tour-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tour-head .eyebrow{margin:0}
+.tour-exit{background:none;border:0;padding:0;color:var(--muted);font:9px 'DM Mono',monospace;text-decoration:underline;cursor:pointer}
+.tour-card h2{margin:5px 0;font:700 20px/1.15 'Playfair Display',serif;letter-spacing:-.4px}
+.tour-card p{margin:0;color:var(--muted);font-size:11px;line-height:1.6}
+.tour-actions{display:flex;gap:8px;margin-top:12px}
+.tour-actions button{flex:1}
+.tour-actions button:disabled{opacity:.4;cursor:not-allowed}
+body.touring .side-left,body.touring .inspector,body.touring .portfolio{display:none}
+
+@media(min-width:1121px) and (max-height:820px){
+  .side-left .intro-card{display:none}
+}
+@media(max-width:1120px){
+  #toggle-controls{display:inline-flex;align-items:center}
+  .side-left{left:14px;top:84px;bottom:38px;width:min(300px,calc(100vw - 28px));gap:10px;z-index:3}
+  .side-left .intro-card{display:block;padding:16px 18px}
+  .side-left .control-panel{display:none;overflow-y:auto}
+  body.controls-open .side-left .control-panel{display:block}
+  body.controls-open .side-left .intro-card{display:none}
+  body.inspector-open .side-left,body.portfolio-open .side-left,body.touring .side-left{display:none}
+  .portfolio,.inspector{left:12px;right:12px!important;top:auto;bottom:38px;width:auto;max-width:none;max-height:62vh;overflow-y:auto;border-radius:14px;z-index:4}
+  .tour-card{left:12px;right:12px;bottom:38px;width:auto;transform:none}
+}

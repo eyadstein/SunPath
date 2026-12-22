@@ -14,12 +14,24 @@
   </script>
 </head>
 <body>
+  <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
+    <div class="loading-box">
+      <div class="loader" aria-hidden="true"></div>
+      <strong id="loading-title">Building central Cairo…</strong>
+      <small id="loading-detail">Loading map geometry, solar model and live data</small>
+      <button id="loading-retry" class="button-secondary" type="button" hidden>Reload</button>
+    </div>
+  </div>
   <main id="app">
     <header class="topbar">
       <div class="brand"><span class="brand-mark">◐</span><div><strong>SunPath</strong><small>Cairo solar intelligence</small></div></div>
       <div class="location"><span class="pulse"></span> Central Cairo · 30.0444° N, 31.2357° E</div>
-      <button class="icon-button" id="reset-view" title="Return to city overview">⌂ <span>Overview</span></button>
+      <div class="topbar-actions">
+        <button class="icon-button" id="toggle-controls" type="button" aria-expanded="false" aria-controls="controls">Controls</button>
+        <button class="icon-button" id="reset-view" title="Return to city overview">⌂ <span>Overview</span></button>
+      </div>
     </header>
+    <div id="side-left" class="side-left">
     <section id="intro-card" class="glass intro-card">
       <p class="eyebrow">CENTRAL CAIRO · INTERACTIVE SOLAR PLANNER</p>
       <h1>Find the roofs that<br><em>earn their sunlight.</em></h1>
@@ -28,6 +40,10 @@
     </section>
     <aside id="controls" class="glass control-panel" aria-label="Solar controls">
       <div class="panel-title"><span>Solar conditions</span><span id="sun-status" class="status">DAYLIGHT</span></div>
+      <div class="view-row">
+        <label>Camera view <select id="camera-preset" aria-label="Camera view"></select></label>
+        <button id="tour-start" class="button-secondary" type="button" title="Start the guided tour">Start tour</button>
+      </div>
       <label>Local solar time <output id="hour-label"></output><input id="hour" type="range" min="0" max="24" step="0.1" value="12" /></label>
       <label>Simulation date <output id="date-label"></output>
         <span class="date-row">
@@ -48,9 +64,14 @@
           <input id="sound-volume" type="range" min="0" max="100" step="1" value="30" aria-label="Ambience volume" />
         </label>
       </div>
-      <div class="weather"><span class="weather-icon" id="weather-icon">◌</span><div><strong id="weather-temp">Loading weather…</strong><small id="weather-meta">Open-Meteo · selected date/time</small></div></div>
+      <button id="open-portfolio" class="button-secondary wide-button" type="button">Rankings &amp; compare</button>
+      <div class="weather" id="weather-card">
+        <span class="weather-icon" id="weather-icon">◌</span>
+        <div><strong id="weather-temp">Loading weather…</strong><small id="weather-meta">Open-Meteo · selected date/time</small><button id="retry-weather" class="link-button" type="button" hidden>Retry weather</button></div>
+      </div>
       <a class="source-link" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo (CC BY 4.0) ↗</a>
     </aside>
+    </div>
     <aside id="inspector" class="glass inspector hidden" aria-live="polite">
       <button id="close-inspector" class="close" aria-label="Close building inspection">×</button>
       <p class="eyebrow">BUILDING SOLAR ASSESSMENT</p><h2 id="building-name">Building</h2><p id="building-area" class="muted"></p>
@@ -64,7 +85,10 @@
       <div class="inspector-block"><span>Efficiency since installation</span><p id="efficiency-since">No panels installed yet.</p></div>
       <div class="energy-highlight"><span id="annual-label">Annual scenario estimate</span><strong id="annual-energy">—</strong><small id="peak-time">Peak solar window: around local solar noon</small></div>
       <div class="metrics"><div><span>Daily energy</span><strong id="daily-energy">—</strong></div><div><span>Monthly energy</span><strong id="monthly-energy">—</strong></div></div>
-      <p id="energy-source" class="disclaimer">PVGIS loading… provisional fallback is not PVGIS data.</p>
+      <div class="energy-source-row">
+        <p id="energy-source" class="disclaimer" aria-live="polite">PVGIS loading… provisional fallback is not PVGIS data.</p>
+        <button id="retry-pvgis" class="link-button" type="button" hidden>Retry PVGIS</button>
+      </div>
       <div class="metrics"><div><span>Current output</span><strong id="power">0.00 kW</strong></div><div><span>Soiling loss</span><strong id="soiling">0%</strong></div></div>
       <div class="inspector-block"><span>Soiling, rain &amp; cleaning</span><p id="cleaning-status">—</p></div>
       <div class="finance-inputs">
@@ -77,9 +101,49 @@
       <p id="savings" class="savings">Savings estimate: enter your own tariff and project cost to estimate simple payback.</p>
       <p id="energy-note" class="disclaimer">Indicative simulation. Roof obstacles and neighboring modeled buildings cast geometric shadows. Weather modes are scenarios.</p>
       <div class="inspector-actions"><button id="add-layout" class="button-primary">Add roof layout</button><button id="clear-panels" class="button-secondary">Clear panels</button></div>
+      <div class="inspector-actions secondary-actions">
+        <button id="add-compare" class="button-secondary" type="button">Add to compare</button>
+        <button id="export-report" class="button-secondary" type="button">Export report</button>
+      </div>
+      <p id="report-status" class="disclaimer" aria-live="polite"></p>
     </aside>
+    <aside id="portfolio" class="glass portfolio hidden" aria-label="Roof rankings and building comparison" aria-live="polite">
+      <button id="close-portfolio" class="close" aria-label="Close rankings and comparison">×</button>
+      <p class="eyebrow">INVESTOR VIEW</p>
+      <h2>Roof ranking &amp; compare</h2>
+      <p id="ranking-note" class="muted">Ranked by potential annual output using the current yield basis.</p>
+      <div class="inspector-block">
+        <span>Rooftop suitability ranking</span>
+        <ol id="ranking-list" class="ranking-list"></ol>
+        <p id="ranking-summary" class="disclaimer"></p>
+      </div>
+      <div class="inspector-block">
+        <span>Building comparison <small id="compare-count" class="compare-count">0 / 3</small></span>
+        <p id="compare-empty" class="disclaimer">Select a building and click “Add to compare”, or add roofs with + in the ranking.</p>
+        <div id="compare-table-wrap" class="compare-wrap hidden"><table id="compare-table" class="compare-table"></table></div>
+        <p id="compare-note" class="disclaimer"></p>
+      </div>
+      <p class="disclaimer">Potential output and installed panels use the same labeled model and yield basis as the inspector; no tariff, price or degradation is built in.</p>
+    </aside>
+    <section id="tour-card" class="glass tour-card hidden" aria-live="polite" aria-label="Guided tour">
+      <div class="tour-head"><span class="eyebrow" id="tour-step">STEP 1 OF 5</span><button id="tour-exit" class="tour-exit" type="button">Exit tour</button></div>
+      <h2 id="tour-title">Guided tour</h2>
+      <p id="tour-text"></p>
+      <div class="tour-actions"><button id="tour-prev" class="button-secondary" type="button">Back</button><button id="tour-next" class="button-primary" type="button">Next</button></div>
+    </section>
     <footer class="bottom-bar"><span id="scene-note">OSM central Cairo · 1 unit = 1 m · drag to orbit · scroll to zoom · click buildings, landmarks or roofs</span><span class="attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> (ODbL) · planning model, not a survey</span></footer>
   </main>
+  <script>
+    setTimeout(() => {
+      const overlay = document.getElementById('loading-overlay');
+      if (!overlay || document.body.classList.contains('ready') || overlay.classList.contains('error')) return;
+      overlay.classList.add('slow');
+      document.getElementById('loading-detail').textContent = 'Still loading. Check your network connection — Three.js is fetched from jsDelivr.';
+      const retry = document.getElementById('loading-retry');
+      retry.hidden = false;
+      retry.onclick = () => location.reload();
+    }, 12000);
+  </script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

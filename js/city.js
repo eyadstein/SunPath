@@ -30,7 +30,7 @@ export function createCity(scene) {
   ground.rotation.x = -Math.PI / 2; ground.position.set(center.x, 0, center.z); ground.receiveShadow = true; scene.add(ground);
 
   const water = buildWater(scene, materials);
-  const { bridgeInfo, pavements, groundRoutes } = buildRoads(scene, materials);
+  const { bridgeInfo, pavements, groundRoutes, namedBridges } = buildRoads(scene, materials);
   const parks = buildParks(scene, pickables, materials);
   buildBuildings(scene, roofs, obstacles, pickables, materials);
   buildTower(scene, obstacles, pickables, focus);
@@ -48,7 +48,7 @@ export function createCity(scene) {
     roofs, obstacles, pickables, focus, nightLights, animate,
     bridgeInfo, water, parks, materials, urbanGround: ground, waterMaterial: materials.water,
     pavements, palms, palmMeshes: { trunks: palmTrunks, fronds: palmFronds }, treeMeshes,
-    routes: groundRoutes,
+    routes: groundRoutes, namedBridges,
     geography: { origin: ORIGIN, window: WINDOW, bounds: WINDOW_BOUNDS, center, span, attribution: ATTRIBUTION },
   };
 }
@@ -134,13 +134,19 @@ function buildRoads(scene, materials) {
   const roadMat = materials.asphalt, bridgeMat = materials.bridge;
   const roadPositions = [], roadIndices = [], bridgePositions = [], bridgeIndices = [];
   const pavementPositions = [], pavementIndices = [];
-  const bridgeInfo = [], supportMatrices = [], railPositions = [], dashPositions = [], groundRoutes = [];
+  const bridgeInfo = [], supportMatrices = [], railPositions = [], dashPositions = [], groundRoutes = [], namedBridges = {};
   let roadBase = 0, bridgeBase = 0, pavementBase = 0;
   const dummy = new THREE.Object3D();
 
   for (const road of CAIRO_DATA.roads) {
     const runs = road.runs.map(run => run.map(([lat, lon]) => project(lat, lon)));
     if (road.bridge) {
+      if (road.name && !namedBridges[road.name]) {
+        const longest = runs.reduce((best, run) => makeRoute(run).length > makeRoute(best).length ? run : best, runs[0]);
+        const route = makeRoute(longest);
+        const mid = sampleRoute(route, route.length / 2);
+        namedBridges[road.name] = { x: mid.x, z: mid.z };
+      }
       let supportCount = 0;
       road.runs.forEach((_, runIndex) => {
         const run = runs[runIndex];
@@ -230,7 +236,7 @@ function buildRoads(scene, materials) {
     pavements.name = 'Pavements'; pavements.receiveShadow = true;
     scene.add(pavements);
   }
-  return { bridgeInfo, pavements, groundRoutes };
+  return { bridgeInfo, pavements, groundRoutes, namedBridges };
 }
 
 function worldOffset(x, z, rotDeg, lx, lz) {

@@ -8,12 +8,26 @@ import { createWeatherEffects } from './weather-effects.js';
 import { createTraffic } from './traffic.js';
 import { createPeople } from './people.js';
 import { createAmbience, createSoundscape } from './ambience.js';
+import { cameraPresets, TOUR_STEPS, createTour } from './tour.js';
+
+function showFatal(title, detail) {
+  const overlay = document.getElementById('loading-overlay');
+  if (!overlay) return;
+  overlay.classList.remove('slow');
+  overlay.classList.add('error');
+  document.getElementById('loading-title').textContent = title;
+  document.getElementById('loading-detail').textContent = detail;
+  const retry = document.getElementById('loading-retry');
+  retry.hidden = false;
+  retry.textContent = 'Reload';
+  retry.onclick = () => location.reload();
+}
 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 8, 14000);
 scene.background = new THREE.Color(0x87b8cb);
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
-catch (error) { document.body.insertAdjacentHTML('beforeend', '<p>WebGL is unavailable. Enable hardware acceleration and reload.</p>'); throw error; }
+catch (error) { showFatal('WebGL is unavailable', 'Enable hardware acceleration and reload.'); throw error; }
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
@@ -60,19 +74,89 @@ soundToggle.onclick = () => { sound.toggle(); renderSound(); };
 soundVolume.oninput = () => { sound.setVolume(+soundVolume.value / 100); renderSound(); };
 renderSound();
 
-function moveTo(target, distance = 300, height = 160) {
-  const start = camera.position.clone(), end = target.clone().add(new THREE.Vector3(distance * .72, height, distance));
+let moveToken = 0;
+function moveToOffset(target, offset, duration = 900) {
+  const token = ++moveToken;
+  const startPos = camera.position.clone(), startTarget = controls.target.clone();
+  const endTarget = new THREE.Vector3(target[0], target[1], target[2]);
+  const endPos = endTarget.clone().add(new THREE.Vector3(offset[0], offset[1], offset[2]));
   const from = performance.now();
   function step(now) {
-    const p = Math.min(1, (now - from) / 900), ease = 1 - Math.pow(1 - p, 3);
-    camera.position.lerpVectors(start, end, ease);
-    controls.target.lerp(target, ease);
+    if (token !== moveToken) return;
+    const p = Math.min(1, (now - from) / duration), ease = 1 - Math.pow(1 - p, 3);
+    camera.position.lerpVectors(startPos, endPos, ease);
+    controls.target.lerpVectors(startTarget, endTarget, ease);
     if (p < 1) requestAnimationFrame(step);
   }
   requestAnimationFrame(step);
 }
-document.getElementById('reset-view').onclick = () => moveTo(center, 2100, 1400);
-document.getElementById('focus-tower').onclick = () => moveTo(new THREE.Vector3(city.focus.tower.x, 70, city.focus.tower.z), 380, 170);
+const presets = cameraPresets(city);
+const presetById = new Map(presets.map(preset => [preset.id, preset]));
+const presetSelect = document.getElementById('camera-preset');
+for (const preset of presets) {
+  const option = document.createElement('option');
+  option.value = preset.id; option.textContent = preset.label;
+  presetSelect.append(option);
+}
+presetSelect.value = 'overview';
+function applyPreset(id, duration = 900) {
+  const preset = presetById.get(id);
+  if (!preset) return;
+  presetSelect.value = id;
+  moveToOffset(preset.target, preset.offset, duration);
+}
+document.getElementById('reset-view').onclick = () => applyPreset('overview');
+document.getElementById('focus-tower').onclick = () => applyPreset('tower');
+presetSelect.onchange = () => applyPreset(presetSelect.value);
+
+ui.bindCity(city, {
+  focusBuilding(building) {
+    if (!building) return;
+    panels.selectBuilding(building);
+    const x = building.x ?? building.roof?.position.x;
+    const z = building.z ?? building.roof?.position.z;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const y = (building.h ?? building.height ?? 10) + 8;
+    moveToOffset([x, y, z], [160, 130, 220], 800);
+  },
+});
+
+const tourCard = document.getElementById('tour-card');
+const tourStep = document.getElementById('tour-step');
+const tourTitle = document.getElementById('tour-title');
+const tourText = document.getElementById('tour-text');
+const tourPrev = document.getElementById('tour-prev');
+const tourNext = document.getElementById('tour-next');
+let tourPlaying = null;
+function finishTourUI() {
+  tourCard.classList.add('hidden');
+  document.body.classList.remove('touring');
+  if (tourPlaying !== null) { ui.setPlaying(tourPlaying); tourPlaying = null; }
+}
+const tour = createTour(TOUR_STEPS, {
+  onStep(step, index, total) {
+    document.body.classList.add('touring');
+    ui.closeOverlays();
+    tourCard.classList.remove('hidden');
+    tourStep.textContent = `STEP ${index + 1} OF ${total}`;
+    tourTitle.textContent = step.title;
+    tourText.textContent = step.text;
+    tourPrev.disabled = index === 0;
+    tourNext.textContent = index === total - 1 ? 'Finish' : 'Next';
+    ui.applyPreset({ date: step.date, hour: step.hour, weatherMode: step.weather });
+    applyPreset(step.preset, 1100);
+  },
+  onDone: finishTourUI,
+});
+document.getElementById('tour-start').onclick = () => {
+  if (tour.active) return;
+  tourPlaying = ui.state.playing;
+  ui.setPlaying(false);
+  tour.start();
+};
+tourPrev.onclick = () => tour.prev();
+tourNext.onclick = () => tour.next();
+document.getElementById('tour-exit').onclick = () => tour.stop();
 
 const clock = new THREE.Clock();
 function animate() {
@@ -92,3 +176,4 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
+requestAnimationFrame(() => document.body.classList.add('ready'));

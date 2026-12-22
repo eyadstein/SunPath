@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>investor/report/tour checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import { rooftopRanking, compareBuildings, suitabilityLabel } from '../js/investor.js';
+    import { buildSolarReport, reportFileName } from '../js/report.js';
+    import { cameraPresets, TOUR_STEPS, createTour } from '../js/tour.js';
+    import { BASE_YIELD_KWH_PER_KWP } from '../js/solar.js';
+    import { POTENTIAL_KWP_PER_M2, PANEL_PEAK_KW } from '../js/panels.js';
+    import { PRESETS } from '../js/weather.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+
+    const infoFor = (usable, blocked = 0, capacity = usable) => ({
+      total: usable + blocked, blocked, usable, capacity, cols: 2, rows: 2,
+      blockers: blocked ? { 'roof unit': blocked } : {}, shadeFraction: .1, shadeBelowHorizon: false,
+    });
+    const roofBuilding = (name, usable) => ({ name, roof: {}, usable, area: usable * 2, type: 'office' });
+
+    test('rooftop ranking sorts by annual output and excludes unsuitable roofs', () => {
+      const buildings = [
+        roofBuilding('A', 100), roofBuilding('B', 200), roofBuilding('E', 4),
+        { name: 'C park', roof: null, usable: 0, type: 'park' },
+        roofBuilding('D blocked', 0),
+      ];
+      const infos = {
+        A: infoFor(100, 2), B: infoFor(200, 0), E: infoFor(4, 0), 'D blocked': infoFor(0, 4),
+      };
+      const ranking = rooftopRanking(buildings, b => infos[b.name]);
+      assert(ranking.rows.map(r => r.building.name).join(',') === 'B,A,E', `order wrong: ${ranking.rows.map(r => r.building.name)}`);
+      assert(ranking.rows.map(r => r.rank).join(',') === '1,2,3', 'ranks wrong');
+      assert(ranking.excluded.map(r => r.building.name).sort().join(',') === 'C park,D blocked', 'excluded wrong');
+      assert(ranking.total === 5 && ranking.yieldKwhPerKwp === BASE_YIELD_KWH_PER_KWP, 'totals/yield wrong');
+      const b = ranking.rows[0], a = ranking.rows[1];
+      assert(near(b.kwp, 200 * POTENTIAL_KWP_PER_M2), 'potential kWp wrong');
+      assert(near(b.annualKwh, b.kwp * BASE_YIELD_KWH_PER_KWP), 'annual kWh wrong');
+      assert(near(b.capacityKwp, 200 * PANEL_PEAK_KW), 'capacity kWp wrong');
+      assert(near(a.annualKwh, 100 * POTENTIAL_KWP_PER_M2 * BASE_YIELD_KWH_PER_KWP), 'A annual wrong');
+      assert(ranking.rows[2].suitability.reasons.length > 0, 'suitability reasons missing');
+    });
+
+    test('rooftop ranking uses a custom yield and falls back on invalid yield', () => {
+      const buildings = [roofBuilding('A', 100), roofBuilding('B', 50)];
+      const infos = { A: infoFor(100), B: infoFor(50) };
+      const ranking = rooftopRanking(buildings, b => infos[b.name], { yieldKwhPerKwp: 1720 });
+      assert(ranking.yieldKwhPerKwp === 1720, 'custom yield not used');
+      assert(near(ranking.rows[0].annualKwh, 100 * POTENTIAL_KWP_PER_M2 * 1720), 'custom annual wrong');
+      const fallback = rooftopRanking(buildings, b => infos[b.name], { yieldKwhPerKwp: 0 });
+      assert(fallback.yieldKwhPerKwp === BASE_YIELD_KWH_PER_KWP, 'invalid yield should fall back');
+      assert(rooftopRanking([], () => null).rows.length === 0, 'empty input should not throw');
+    });
+
+    test('building comparison covers roofs, parks and suitability labels', () => {
+      const ev = roofBuilding('EV roof', 100);
+      const park = { name: 'El Tahrir Square', type: 'park', kind: 'park', roof: null, usable: 0, area: 5000 };
+      const rows = compareBuildings([ev, park], b => b === ev ? infoFor(100, 2, 90) : null, { yieldKwhPerKwp: 1600 });
+      assert(rows.length === 2, 'comparison row count');
+      assert(near(rows[0].kwp, 18) && near(rows[0].capacityKwp, 36), 'roof kWp/capacity');
+      assert(near(rows[0].annualKwh, 28800) && near(rows[0].dailyKwh, 28800 / 365), 'roof annual/daily');
+      assert(rows[0].suitability.suitable === true, 'roof should be suitable');
+      assert(rows[1].kwp === 0 && rows[1].annualKwh === 0 && rows[1].suitability.suitable === false, 'park should be unsuitable');
+      assert(suitabilityLabel(rows[0]) === 'Suitable · 2 blocked slots', `blocked label: ${suitabilityLabel(rows[0])}`);
+      assert(suitabilityLabel({ suitability: { suitable: true }, info: { blocked: 1 } }) === 'Suitable · 1 blocked slot', 'singular label');
+      assert(suitabilityLabel({ suitability: { suitable: true }, info: { blocked: 0 } }) === 'Suitable · no modeled blockers', 'clean label');
+      assert(suitabilityLabel(rows[1]) === 'Not suitable', 'park label');
+    });
+
+    test('report filename is a safe dated slug', () => {
+      assert(reportFileName({ name: 'Egyptian Museum' }, '2026-06-21') === 'sunpath-report-egyptian-museum-2026-06-21.md', 'basic filename');
+      assert(reportFileName({ name: 'Al-Basha / Nile Maxime' }, '2026-12-22') === 'sunpath-report-al-basha-nile-maxime-2026-12-22.md', 'punctuation slug');
+      assert(reportFileName({}, '') === 'sunpath-report-building.md', 'fallback filename');
+      assert(reportFileName({ name: 'Café 24' }, '2026-01-02') === 'sunpath-report-cafe-24-2026-01-02.md', 'accent slug');
+    });
+
+    const reportData = (overrides = {}) => ({
+      building: { name: 'Egyptian Museum', description: 'museum · OpenStreetMap way 123', roof: true, type: 'museum', roofArea: 14230, usableArea: 8823 },
+      suitability: { suitable: true, reasons: ['Footprint is an OBB approximation of the OSM outline — verify roof geometry on site'] },
+      layout: { cols: 40, rows: 30, total: 1200, usable: 1100, blocked: 100, blockers: { 'roof unit': 80, tree: 20 }, capacityPanels: 1100, capacityKwp: 440 },
+      shading: { text: '25% of usable roof slots shaded by modeled neighboring structures' },
+      system: { potentialKwp: 1588.1, installedCount: 0, installedKwp: 0, basis: 'potential' },
+      energy: {
+        annualKwh: 2382214, dailyKwh: 6526.6, monthKwh: 250000, monthName: 'Jun',
+        peakText: 'around 12:15 local solar time on 21 Jun', yieldKwhPerKwp: 1500, yieldSourceShort: 'fallback, not PVGIS',
+        pvgis: { status: 'unavailable', error: 'pvgis_unavailable' },
+      },
+      weather: { label: 'Historical', meta: 'Historical (historical) · Open-Meteo · wind 5.0 km/h', loading: false, unavailable: false },
+      cleaning: { text: 'Soiling 2.5% on 2026-06-21 · next cleaning 2027-01-01' },
+      finance: {
+        tariff: '3.5', installCost: '1800000', priceDate: '2026-06-01', priceSource: 'bill',
+        savingsText: 'Gross value ≈ 2,000,000 EGP/year', basisText: 'user-entered value · date: 2026-06-01 · source: bill',
+      },
+      notes: ['Roof area is an oriented-box approximation of the mapped footprint.'],
+      generatedAt: '2026-12-22T10:00:00.000Z', simulationLabel: '21 Jun 2026 12:00',
+      ...overrides,
+    });
+
+    test('solar report includes building, layout, energy, finance and attribution', () => {
+      const text = buildSolarReport(reportData());
+      assert(text.startsWith('# SunPath solar assessment — Egyptian Museum'), 'title missing');
+      assert(/Roof area: 14,230 m²/.test(text) && /Usable roof area \(potential model\): 8,823 m²/.test(text), 'building metrics missing');
+      assert(/Roof slot grid: 40×30 · 1200 slot positions · 1100 usable · 100 blocked/.test(text), 'layout missing');
+      assert(/Blocked by: 80 roof unit, 20 tree/.test(text), 'blockers missing');
+      assert(/Layout capacity: 1100 panels · 440\.0 kWp max/.test(text), 'capacity missing');
+      assert(/25% of usable roof slots shaded/.test(text), 'shading missing');
+      assert(/Annual scenario \(potential\): 2,382,214 kWh\/yr/.test(text) && /Daily scenario: 6,526\.6 kWh\/day/.test(text), 'energy missing');
+      assert(/Monthly scenario \(Jun\): 250,000 kWh/.test(text), 'monthly missing');
+      assert(/Electricity value: 3\.5 EGP\/kWh \(user-entered\)/.test(text), 'tariff missing');
+      assert(/Installed cost: 1800000 EGP \(user-entered\)/.test(text), 'cost missing');
+      assert(/Value date: 2026-06-01/.test(text) && /Source \/ bill reference: bill/.test(text), 'finance metadata missing');
+      assert(/© OpenStreetMap contributors, ODbL 1\.0/.test(text), 'OSM attribution missing');
+      assert(/Open-Meteo \(CC BY 4\.0\)/.test(text) && /PVGIS v5\.3/.test(text), 'data attribution missing');
+      assert(/not a structural, financial or engineering survey/.test(text), 'limitation missing');
+      assert(!/undefined|NaN/.test(text), 'report contains undefined/NaN');
+    });
+
+    test('solar report keeps PVGIS failure, loading and success labels honest', () => {
+      const failed = buildSolarReport(reportData());
+      assert(/PVGIS unavailable \(pvgis_unavailable\)/.test(failed), 'failure reason missing');
+      assert(/1,500 kWh\/kWp\/yr fallback scenario \(not PVGIS data\)/.test(failed), 'fallback label missing');
+      assert(/Annual yield basis used in this report: 1,500 kWh\/kWp\/yr \(fallback, not PVGIS\)/.test(failed), 'basis missing');
+
+      const loadingData = reportData();
+      loadingData.energy = { ...loadingData.energy, pvgis: { status: 'loading' } };
+      const loading = buildSolarReport(loadingData);
+      assert(/PVGIS was still loading at export time/.test(loading) && /provisional 1,500 kWh\/kWp\/yr fallback/.test(loading), 'loading label wrong');
+
+      const successData = reportData();
+      successData.energy = {
+        ...successData.energy, yieldKwhPerKwp: 1720, yieldSourceShort: 'PVGIS',
+        pvgis: {
+          status: 'ok', source: 'PVGIS v5.3 (European Commission JRC)', yieldKwhPerKwp: 1720,
+          params: { angle: 18, aspect: 0, loss: 14 }, location: { lat: 30.0444, lon: 31.2357 },
+          fetchedAt: '2026-12-22T10:00:00+00:00',
+        },
+      };
+      const success = buildSolarReport(successData);
+      assert(/Yield check: PVGIS \(PVGIS v5\.3 \(European Commission JRC\)\) · 1,720 kWh\/kWp\/yr/.test(success), 'PVGIS success line wrong');
+      assert(/lat 30\.0444, lon 31\.2357 · tilt 18°, aspect 0°, system loss 14% · fetched 2026-12-22T10:00:00\+00:00/.test(success), 'PVGIS params wrong');
+      assert(!/PVGIS unavailable|was still loading/.test(success), 'success report should not claim failure');
+    });
+
+    test('solar report handles parks, empty finance, warnings and installed stats', () => {
+      const park = buildSolarReport(reportData({
+        building: { name: 'El Tahrir Square', description: 'park · OpenStreetMap way 9 · mapped boundary · 5000 m²', roof: false, type: 'park', roofArea: 5000, usableArea: 0 },
+        suitability: { suitable: false, reasons: ['Park / open space: no roof surface to host panels'] },
+        layout: null, shading: null,
+        system: { potentialKwp: 0, installedCount: 0, installedKwp: 0, basis: 'potential' },
+        energy: { annualKwh: null, dailyKwh: null, monthKwh: null, monthName: 'Jun', peakText: 'Not applicable (no modeled roof)', yieldKwhPerKwp: 1500, yieldSourceShort: 'fallback, not PVGIS', pvgis: { status: 'unavailable', error: 'pvgis_unavailable' } },
+        weather: { label: 'Weather unavailable', meta: 'Weather unavailable (estimated) · not observed', loading: false, unavailable: true },
+        finance: { tariff: '', installCost: '', priceDate: '', priceSource: '', savingsText: '', basisText: '' },
+      }));
+      assert(/Roof area: 5,000 m² mapped boundary, no roof/.test(park), 'park roof label');
+      assert(/Usable roof area \(potential model\): No modeled solar roof/.test(park), 'park usable label');
+      assert(/Roof slot grid: not applicable \(no modeled roof\)/.test(park), 'park grid label');
+      assert(/Shading: not applicable \(no modeled roof\)/.test(park), 'park shading label');
+      assert(/Potential system size: Not applicable/.test(park), 'park potential label');
+      assert(/Annual scenario \(potential\): —/.test(park), 'park annual label');
+      assert(/Peak solar window: Not applicable \(no modeled roof\)/.test(park), 'park peak label');
+      assert(/Electricity value: Not provided/.test(park) && /Installed cost: Not provided/.test(park), 'empty finance label');
+      assert(/No tariff, installation price, subsidy or degradation is built in\./.test(park), 'default finance basis');
+      assert(/Selected weather was unavailable at export; the model uses the labeled estimated clear-sky fallback, not an observation\./.test(park), 'weather unavailable line');
+      assert(!/undefined|NaN/.test(park), 'park report contains undefined/NaN');
+
+      const loadingWeather = buildSolarReport(reportData({ weather: { label: 'Loading weather…', meta: 'Open-Meteo · loading', loading: true, unavailable: true } }));
+      assert(/Weather was still loading at export time/.test(loadingWeather), 'weather loading line missing');
+
+      const installed = buildSolarReport(reportData({
+        installedPerformance: { energyKwh: 12.34, simHours: 10, installedOn: '2026-06-21', efficiencyText: 'efficiency since installation 80% of modeled clear-sky geometric output' },
+      }));
+      assert(/Simulated performance since installation: 12\.34 kWh over 10\.0 simulated h since 2026-06-21 · efficiency since installation 80%/.test(installed), 'installed performance line missing');
+    });
+
+    const mockCity = {
+      geography: { center: { x: 10, z: 20 } },
+      focus: { tower: { x: -500, y: 0, z: 300 } },
+      roofs: [
+        { userData: { building: { name: 'Egyptian Museum', x: -202.6, z: -381.2 } } },
+        { userData: { building: { name: 'Cairo Solar Pilot', x: 265.9, z: -265.3, h: 22 } } },
+      ],
+      namedBridges: { 'Qasr Al Nil Bridge': { x: -930, z: 40 } },
+    };
+
+    test('camera presets target real scene features and provide fallbacks', () => {
+      const presets = cameraPresets(mockCity);
+      assert(presets.map(p => p.id).join(',') === 'overview,tower,tahrir,nile,rooftop', 'preset ids wrong');
+      const byId = Object.fromEntries(presets.map(p => [p.id, p]));
+      assert(byId.overview.target.join(',') === '10,0,20', 'overview target wrong');
+      assert(byId.overview.offset.join(',') === '1512,1400,2100', 'overview offset wrong');
+      assert(byId.tower.target.join(',') === '-500,70,300' && byId.tower.offset.join(',') === '273.6,170,380', 'tower preset wrong');
+      assert(byId.tahrir.target.join(',') === '-202.6,6,-381.2', 'tahrir target wrong');
+      assert(byId.rooftop.target.join(',') === '265.9,22.45,-265.3', 'rooftop target wrong');
+      assert(byId.nile.target.join(',') === '-1010,5,0', 'nile target wrong');
+      for (const preset of presets) {
+        assert(preset.label && preset.target.length === 3 && preset.offset.length === 3, 'preset shape wrong');
+        assert([...preset.target, ...preset.offset].every(Number.isFinite), `non-finite preset ${preset.id}`);
+      }
+      const fallback = cameraPresets({});
+      assert(fallback.length === 5 && fallback.every(p => [...p.target, ...p.offset].every(Number.isFinite)), 'fallback presets invalid');
+    });
+
+    test('guided tour steps are valid and cover the Cairo story', () => {
+      const presetIds = new Set(cameraPresets(mockCity).map(p => p.id));
+      assert(TOUR_STEPS.length === 5, `expected 5 tour steps, got ${TOUR_STEPS.length}`);
+      assert(TOUR_STEPS.map(s => s.id).join(',') === 'welcome,sun-path,summer,weather,investor', 'tour ids/order wrong');
+      for (const step of TOUR_STEPS) {
+        assert(step.title && step.title.length > 5 && step.text && step.text.length > 40, `step text missing: ${step.id}`);
+        assert(presetIds.has(step.preset), `unknown preset: ${step.preset}`);
+        assert(Array.isArray(step.date) && step.date[0] >= 1 && step.date[0] <= 12 && step.date[1] >= 1 && step.date[1] <= 31, `bad date: ${step.id}`);
+        assert(step.hour >= 0 && step.hour <= 24, `bad hour: ${step.id}`);
+        assert(step.weather in PRESETS, `bad weather preset: ${step.weather}`);
+      }
+      const sunPath = TOUR_STEPS.find(s => s.id === 'sun-path');
+      assert(sunPath.date[0] === 12 && sunPath.date[1] === 21 && sunPath.hour === 15.5 && sunPath.preset === 'tahrir', 'sun-path step wrong');
+      const summer = TOUR_STEPS.find(s => s.id === 'summer');
+      assert(summer.date[0] === 6 && summer.date[1] === 21 && summer.hour === 12 && summer.preset === 'rooftop', 'summer step wrong');
+      const weather = TOUR_STEPS.find(s => s.id === 'weather');
+      assert(weather.date[0] === 3 && weather.date[1] === 21 && weather.weather === 'dust' && weather.hour === 14, 'weather step wrong');
+    });
+
+    test('tour state machine advances, stops and restores done callback', () => {
+      const events = [];
+      let doneCount = 0;
+      const tour = createTour([{ id: 'a' }, { id: 'b' }, { id: 'c' }], {
+        onStep: (step, index, total) => events.push(`step:${step.id}:${index}/${total}`),
+        onDone: () => { doneCount++; },
+      });
+      assert(tour.active === false && tour.index === -1, 'initial state wrong');
+      assert(tour.next() === false && tour.prev() === false && doneCount === 0, 'inactive controls should be inert');
+      assert(tour.start() === true && tour.active && tour.index === 0, 'start failed');
+      assert(tour.prev() === false, 'prev at first should be false');
+      assert(tour.next() === true && tour.index === 1, 'next to second failed');
+      assert(tour.prev() === true && tour.index === 0, 'prev to first failed');
+      assert(tour.next() === true && tour.next() === true && tour.index === 2, 'advance to last failed');
+      assert(tour.next() === false && !tour.active && tour.index === -1 && doneCount === 1, 'next on last should stop and call done');
+      assert(tour.stop() === false && doneCount === 1, 'stop on inactive should not call done');
+      assert(tour.start() === true && tour.stop() === true && doneCount === 2, 'stop on active should call done');
+      assert(createTour([]).start() === false, 'empty tour should not start');
+      assert(events.join('|') === 'step:a:0/3|step:b:1/3|step:a:0/3|step:b:1/3|step:c:2/3|step:a:0/3', `event order wrong: ${events.join('|')}`);
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + (failed.length ? `\n\n${failed.length} FAILED` : '\n\nALL PASS');
+  </script>
+</body>
+</html>

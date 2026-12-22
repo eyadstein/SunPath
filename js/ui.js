@@ -11,6 +11,8 @@ import {
   PRESETS, presetWeather, loadingWeather, unavailableWeather, weatherFromDay, weatherFromLive,
   weatherSummary, weatherForPhysics, cairoNow, dateStringForDay, selectedTimeLabel,
 } from './weather.js';
+import { rooftopRanking, compareBuildings, suitabilityLabel } from './investor.js';
+import { buildSolarReport, reportFileName } from './report.js';
 
 export { dateParts };
 const monthNames = MONTH_NAMES;
@@ -19,6 +21,7 @@ const WEATHER_LAT = 30.0444, WEATHER_LON = 31.2357;
 export function initUI() {
   const $ = id => document.getElementById(id);
   const day = $('day'), month = $('month'), dayOfMonth = $('day-of-month'), speed = $('speed'), play = $('play'), inspector = $('inspector');
+  const portfolio = $('portfolio');
   const initialNow = cairoNow();
   const initialParts = dateParts(+day.value);
   const initialLabel = selectedTimeLabel(initialParts.month, initialParts.day, 12, initialNow.year);
@@ -30,7 +33,8 @@ export function initUI() {
     soiling: .025,
     pvgis: { status: 'loading', data: null, error: null },
   };
-  let selected = null, lastRainDay = -10, panelApi = null, roofInfo = null;
+  let selected = null, selectedBuilding = null, lastRainDay = -10, panelApi = null, roofInfo = null;
+  let cityRoofBuildings = [], focusBuilding = null, compare = [];
   const dayCache = new Map();
   let liveCache = null, weatherToken = 0, weatherTimer = null, weatherKey = '', lastTickWeather = {};
 
@@ -56,7 +60,12 @@ export function initUI() {
   }
   function updateEnergySource() {
     const el = $('energy-source');
-    if (state.pvgis.status === 'ok') {
+    const status = state.pvgis.status;
+    el.classList.toggle('loading', status === 'loading');
+    el.classList.toggle('error', status === 'unavailable');
+    el.setAttribute('aria-busy', String(status === 'loading'));
+    $('retry-pvgis').hidden = status !== 'unavailable';
+    if (status === 'ok') {
       const d = state.pvgis.data, p = d.params || {};
       el.textContent = `PVGIS check: ${d.source || 'PVGIS'} · ${Math.round(d.yieldKwhPerKwp).toLocaleString()} kWh/kWp/yr · lat ${d.location?.lat ?? WEATHER_LAT}, lon ${d.location?.lon ?? WEATHER_LON} · tilt ${p.angle ?? TILT_DEG}°, aspect ${p.aspect ?? 0}°, system loss ${p.loss ?? 14}% · fetched ${d.fetchedAt || 'time not recorded'}.`;
     } else if (state.pvgis.status === 'loading') {
@@ -66,6 +75,9 @@ export function initUI() {
     }
   }
   async function loadPvgis() {
+    state.pvgis = { status: 'loading', data: null, error: null };
+    updateEnergySource();
+    if (selected) { updateAnnual(); updateSavings(); updateEfficiency(); }
     try {
       const query = new URLSearchParams({
         lat: String(WEATHER_LAT), lon: String(WEATHER_LON), angle: String(TILT_DEG),
@@ -84,6 +96,7 @@ export function initUI() {
       };
     }
     updateEnergySource();
+    refreshPortfolio();
     if (selected) { updateAnnual(); updateSavings(); updateEfficiency(); }
   }
 
@@ -105,6 +118,13 @@ export function initUI() {
     $('weather-temp').textContent = summary.tempText;
     $('weather-meta').textContent = summary.metaText;
     $('weather-icon').textContent = summary.icon;
+    const loading = !!state.weather?.loading;
+    const unavailable = !!(state.weather?.unavailable && !loading);
+    const card = $('weather-card');
+    card.classList.toggle('loading', loading);
+    card.classList.toggle('error', unavailable);
+    card.setAttribute('aria-busy', String(loading));
+    $('retry-weather').hidden = !unavailable;
     if (state.weatherMode === 'live') {
       const kind = state.weather?.label || 'Estimated';
       $('weather-label').textContent = state.weather?.loading ? 'Loading…' : kind;
@@ -179,6 +199,251 @@ export function initUI() {
       const offline = error instanceof TypeError || /fetch|network/i.test(error.message || '');
       setWeather(unavailableWeather(offline ? 'Open-Meteo unreachable (offline or blocked)' : error.message, info.timeLabel));
     }
+  }
+
+  function setPlaying(playing) {
+    state.playing = !!playing;
+    play.textContent = state.playing ? 'Pause' : 'Play';
+  }
+  function setControlsOpen(open) {
+    document.body.classList.toggle('controls-open', !!open);
+    $('toggle-controls').setAttribute('aria-expanded', String(!!open));
+  }
+  function closeInspector() {
+    inspector.classList.add('hidden');
+    document.body.classList.remove('inspector-open');
+  }
+  function closePortfolio() {
+    portfolio.classList.add('hidden');
+    document.body.classList.remove('portfolio-open');
+  }
+  function closeOverlays() {
+    closeInspector();
+    closePortfolio();
+    setControlsOpen(false);
+  }
+  function applyPreset(preset = {}) {
+    const [monthValue, dayValue] = Array.isArray(preset.date) ? preset.date : [null, null];
+    if (monthValue && dayValue) state.dayOfYear = monthDayToDayOfYear(monthValue, dayValue);
+    if (Number.isFinite(preset.hour)) state.hour = Math.max(0, Math.min(24, preset.hour));
+    if (preset.weatherMode && (preset.weatherMode === 'live' || PRESETS[preset.weatherMode])) {
+      state.weatherMode = preset.weatherMode;
+      $('weather-mode').value = preset.weatherMode;
+    }
+    weatherKey = '';
+    renderDate();
+    loadWeatherForSelection(true);
+  }
+
+  function updateCompareButton() {
+    const button = $('add-compare');
+    if (!button) return;
+    const inCompare = !!selectedBuilding && compare.includes(selectedBuilding);
+    button.textContent = inCompare ? 'Added to compare ✓' : 'Add to compare';
+    button.disabled = !selectedBuilding || inCompare;
+  }
+  function renderRanking() {
+    const list = $('ranking-list'), summaryEl = $('ranking-summary'), note = $('ranking-note');
+    if (!Array.isArray(cityRoofBuildings) || !cityRoofBuildings.length || !panelApi) {
+      list.replaceChildren();
+      note.textContent = 'Ranking becomes available once the city model has loaded.';
+      summaryEl.textContent = '';
+      return;
+    }
+    const y = currentYield();
+    const ranking = rooftopRanking(cityRoofBuildings, panelApi.getRoofInfo, { yieldKwhPerKwp: y.value });
+    note.textContent = `Ranked by potential annual output (usable area × ${POTENTIAL_KWP_PER_M2} kWp/m² × ${Math.round(y.value).toLocaleString('en-US')} kWh/kWp/yr, ${y.sourceShort}).`;
+    const top = ranking.rows.slice(0, 8);
+    list.replaceChildren();
+    for (const row of top) {
+      const li = document.createElement('li');
+      const main = document.createElement('button');
+      main.type = 'button'; main.className = 'ranking-main';
+      main.title = `Focus ${row.building.name}`;
+      const name = document.createElement('span'); name.className = 'ranking-name';
+      name.textContent = `${row.rank}. ${row.building.name}`;
+      const meta = document.createElement('span'); meta.className = 'ranking-meta';
+      meta.textContent = `${Math.round(row.annualKwh).toLocaleString('en-US')} kWh/yr · ${row.kwp.toFixed(1)} kWp · ${suitabilityLabel(row)}`;
+      main.append(name, meta);
+      main.onclick = () => { focusBuilding?.(row.building); closePortfolio(); };
+      const add = document.createElement('button');
+      add.type = 'button'; add.className = 'ranking-add';
+      const inCompare = compare.includes(row.building);
+      add.textContent = inCompare ? '✓' : '+';
+      add.title = inCompare ? 'Already in comparison' : 'Add to comparison';
+      add.setAttribute('aria-label', `${inCompare ? 'Already comparing' : 'Add to comparison'} ${row.building.name}`);
+      add.disabled = inCompare || compare.length >= 3;
+      add.onclick = () => addToCompare(row.building);
+      li.append(main, add);
+      list.append(li);
+    }
+    summaryEl.textContent = top.length
+      ? `Top ${top.length} of ${ranking.rows.length} suitable roofs · ${ranking.excluded.length} excluded from the ranking (no roof, blocked or unsuitable).`
+      : `No suitable roofs found · ${ranking.excluded.length} places excluded.`;
+  }
+  function renderCompare() {
+    const countEl = $('compare-count');
+    const empty = $('compare-empty'), wrap = $('compare-table-wrap'), table = $('compare-table'), note = $('compare-note');
+    if (!countEl) return;
+    countEl.textContent = `${compare.length} / 3`;
+    empty.classList.toggle('hidden', compare.length > 0);
+    wrap.classList.toggle('hidden', compare.length === 0);
+    table.replaceChildren();
+    if (!compare.length) { note.textContent = ''; return; }
+    const y = currentYield();
+    const rows = compareBuildings(compare, b => panelApi ? panelApi.getRoofInfo(b) : null, { yieldKwhPerKwp: y.value });
+    const thead = document.createElement('thead'), headRow = document.createElement('tr');
+    const corner = document.createElement('th'); corner.scope = 'col'; corner.textContent = 'Metric';
+    headRow.append(corner);
+    for (const row of rows) {
+      const th = document.createElement('th'); th.scope = 'col';
+      const name = document.createElement('span'); name.textContent = row.building.name;
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'compare-remove'; remove.textContent = '×';
+      remove.title = `Remove ${row.building.name}`;
+      remove.setAttribute('aria-label', `Remove ${row.building.name} from comparison`);
+      remove.onclick = () => removeFromCompare(row.building);
+      th.append(name, remove); headRow.append(th);
+    }
+    thead.append(headRow); table.append(thead);
+    const fmtInt = value => Math.round(value).toLocaleString('en-US');
+    const metrics = [
+      ['Roof area', row => row.building.roof ? `${fmtInt(row.building.area)} m² (OBB)`
+        : (row.building.type === 'park' || row.building.kind === 'park') ? `${fmtInt(row.building.area)} m² boundary` : 'Not applicable'],
+      ['Usable area', row => row.building.usable ? `${fmtInt(row.building.usable)} m²` : 'No modeled roof'],
+      ['Potential kWp', row => row.kwp > 0 ? `${row.kwp.toFixed(1)} kWp` : 'Not applicable'],
+      ['Layout capacity', row => row.building.roof ? `${row.info.capacity} panels · ${row.capacityKwp.toFixed(1)} kWp` : 'Not applicable'],
+      ['Annual kWh', row => row.kwp > 0 ? `${fmtInt(row.annualKwh)} kWh/yr` : '—'],
+      ['Daily kWh', row => row.kwp > 0 ? `${row.dailyKwh.toFixed(1)} kWh/day` : '—'],
+      ['Installed panels', row => {
+        const stats = panelApi?.getStats(row.building);
+        return stats?.count ? `${stats.count} panels · ${stats.kwp.toFixed(1)} kWp` : '0 panels';
+      }],
+      ['Suitability', row => suitabilityLabel(row)],
+    ];
+    const tbody = document.createElement('tbody');
+    for (const [label, read] of metrics) {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th'); th.scope = 'row'; th.textContent = label; tr.append(th);
+      for (const row of rows) { const td = document.createElement('td'); td.textContent = read(row); tr.append(td); }
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    note.textContent = `Yield basis: ${fmtInt(y.value)} kWh/kWp/yr (${y.sourceShort}). Roof area is an oriented-box approximation; potential size = usable area × ${POTENTIAL_KWP_PER_M2} kWp/m². Comparing: ${compare.map(b => b.name).join(', ')}.`;
+  }
+  function refreshPortfolio() {
+    if (portfolio.classList.contains('hidden')) return;
+    renderRanking();
+    renderCompare();
+  }
+  function openPortfolio() {
+    closeInspector();
+    setControlsOpen(false);
+    portfolio.classList.remove('hidden');
+    document.body.classList.add('portfolio-open');
+    refreshPortfolio();
+  }
+  function addToCompare(building = selectedBuilding) {
+    if (!building) { $('report-status').textContent = 'Select a building first.'; return false; }
+    if (compare.includes(building)) return false;
+    if (compare.length >= 3) {
+      $('report-status').textContent = 'Comparison is full: remove a building column before adding another (3 max).';
+      if (!portfolio.classList.contains('hidden')) renderCompare();
+      return false;
+    }
+    compare.push(building);
+    updateCompareButton();
+    $('report-status').textContent = `${building.name} added to comparison (${compare.length} / 3). Open “Rankings & compare” to view the table.`;
+    if (!portfolio.classList.contains('hidden')) { renderCompare(); renderRanking(); }
+    return true;
+  }
+  function removeFromCompare(building) {
+    compare = compare.filter(item => item !== building);
+    updateCompareButton();
+    if (!portfolio.classList.contains('hidden')) { renderCompare(); renderRanking(); }
+  }
+  function buildReportData() {
+    if (!selected || !selectedBuilding) return null;
+    const info = selectionInfo(), y = currentYield(), p = info.p;
+    const suitability = roofSuitability(selectedBuilding, roofInfo);
+    const usingInstalled = (selected.installedKwp || 0) > 0;
+    const kw = usingInstalled ? selected.installedKwp : selected.kw;
+    const hasRoof = !!selected.usable;
+    const summary = energySummary(kw, y.value, p.month - 1, y.shares);
+    const peak = peakSolarHour(p.month, p.day);
+    const stats = selected.installedCount > 0 && panelApi ? panelApi.getStats(selectedBuilding) : null;
+    const weather = state.weather || {};
+    const weatherCard = weatherSummary(weather);
+    const pvgis = state.pvgis.status === 'ok'
+      ? { ...state.pvgis.data, status: 'ok' }
+      : { status: state.pvgis.status, error: state.pvgis.error };
+    return {
+      building: {
+        name: selected.name, description: describeBuilding(selected), roof: !!selected.roof,
+        type: selected.type || selected.kind, roofArea: selected.area, usableArea: selected.usable,
+      },
+      suitability,
+      layout: selected.roof && roofInfo ? {
+        cols: roofInfo.cols, rows: roofInfo.rows, total: roofInfo.total, usable: roofInfo.usable,
+        blocked: roofInfo.blocked, blockers: roofInfo.blockers, capacityPanels: roofInfo.capacity,
+        capacityKwp: roofInfo.capacity * PANEL_PEAK_KW,
+      } : null,
+      shading: selected.roof ? { text: $('shade-status').textContent } : null,
+      system: {
+        potentialKwp: selected.kw, installedCount: selected.installedCount || 0,
+        installedKwp: selected.installedKwp || 0, basis: usingInstalled ? 'installed' : 'potential',
+      },
+      energy: {
+        annualKwh: hasRoof ? summary.annualKwh : null,
+        dailyKwh: hasRoof ? summary.dailyKwh : null,
+        monthKwh: hasRoof ? summary.monthlyKwh : null,
+        monthName: monthName(p.month),
+        peakText: hasRoof ? `around ${formatHour(peak)} local solar time on ${p.day} ${monthName(p.month)}` : 'Not applicable (no modeled roof)',
+        yieldKwhPerKwp: y.value, yieldSourceShort: y.sourceShort, pvgis,
+      },
+      installedPerformance: stats && stats.count > 0 ? {
+        energyKwh: stats.energyKwh || 0, simHours: stats.simHours || 0,
+        installedOn: stats.installedOn || null,
+        efficiencyText: $('efficiency-since').textContent,
+      } : null,
+      weather: {
+        label: weather.label || 'Loading weather…', meta: weatherCard.metaText,
+        loading: !!weather.loading, unavailable: !!weather.unavailable,
+      },
+      cleaning: { text: $('cleaning-status').textContent },
+      finance: {
+        tariff: $('tariff').value, installCost: $('install-cost').value,
+        priceDate: $('price-date').value, priceSource: $('price-source').value.trim(),
+        savingsText: $('savings').textContent, basisText: $('finance-basis').textContent,
+      },
+      notes: [
+        'Roof area is an oriented-box approximation of the mapped footprint; usable area and layout capacity are model estimates.',
+        `Potential system size uses usable roof area × ${POTENTIAL_KWP_PER_M2} kWp/m²; installed capacity is the panels actually placed in the model.`,
+        'Shading is a geometric raycast against modeled structures and roof obstacles, not a horizon or lidar survey.',
+        'No tariff, installation price, subsidy or degradation is built in; finance values are user-entered only.',
+        `Annual yield basis: ${Math.round(y.value).toLocaleString('en-US')} kWh/kWp/yr (${y.sourceShort}).`,
+        'Geometry is from OpenStreetMap ODbL data with oriented-box approximations; traffic, people, birds and sound are illustrative.',
+      ],
+      generatedAt: new Date().toISOString(),
+      simulationLabel: info.timeLabel,
+    };
+  }
+  function buildReport() {
+    if (!selected || !selectedBuilding) return null;
+    const data = buildReportData();
+    return { fileName: reportFileName(selected, selectionInfo().date), text: buildSolarReport(data) };
+  }
+  function exportReport() {
+    const report = buildReport();
+    if (!report) { $('report-status').textContent = 'Select a building before exporting a report.'; return null; }
+    const blob = new Blob([report.text], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = report.fileName; anchor.style.display = 'none';
+    document.body.append(anchor); anchor.click(); anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    $('report-status').textContent = `Report downloaded: ${report.fileName}`;
+    return report;
   }
 
   function updateCleaning() {
@@ -281,12 +546,18 @@ export function initUI() {
   }
   function select(building, installed = { count: 0, kwp: 0, power: 0, efficiency: 22.1 }, refreshOnly = false) {
     if (refreshOnly) { updateInstalled(installed, true); return; }
+    selectedBuilding = building;
     roofInfo = building?.roof && panelApi ? panelApi.getRoofInfo(building) : null;
     selected = {
       ...building, kw: (building.usable || 0) * POTENTIAL_KWP_PER_M2, yield: currentYield().value,
       installedCount: installed.count || 0, installedKwp: installed.kwp || 0,
     };
+    closePortfolio();
+    setControlsOpen(false);
     inspector.classList.remove('hidden');
+    document.body.classList.add('inspector-open');
+    updateCompareButton();
+    $('report-status').textContent = '';
     $('building-name').textContent = building.name;
     $('building-area').textContent = describeBuilding(building);
     $('roof-area').textContent = building.roof ? `${building.area} m² (oriented-box approximation)`
@@ -362,14 +633,25 @@ export function initUI() {
   }
   $('hour').oninput = () => { state.hour = +$('hour').value; renderDate(); loadWeatherForSelection(false); };
   speed.oninput = () => { state.daysPerSecond = 1 / (+speed.value); $('speed-label').textContent = `1 day / ${speed.value} sec`; };
-  play.onclick = () => { state.playing = !state.playing; play.textContent = state.playing ? 'Pause' : 'Play'; };
+  play.onclick = () => setPlaying(!state.playing);
   $('weather-mode').onchange = () => {
     state.weatherMode = $('weather-mode').value;
     $('weather-label').textContent = state.weatherMode === 'live' ? 'Live / forecast / historical' : PRESETS[state.weatherMode].label;
     weatherKey = '';
     loadWeatherForSelection(true);
   };
-  $('close-inspector').onclick = () => inspector.classList.add('hidden');
+  $('close-inspector').onclick = closeInspector;
+  $('open-portfolio').onclick = openPortfolio;
+  $('close-portfolio').onclick = closePortfolio;
+  $('add-compare').onclick = () => addToCompare(selectedBuilding);
+  $('export-report').onclick = exportReport;
+  $('retry-weather').onclick = () => { liveCache = null; weatherKey = ''; loadWeatherForSelection(true); };
+  $('retry-pvgis').onclick = () => loadPvgis();
+  $('toggle-controls').onclick = () => {
+    const open = !document.body.classList.contains('controls-open');
+    if (open) { closeInspector(); closePortfolio(); }
+    setControlsOpen(open);
+  };
   const financeChanged = () => updateSavings();
   for (const id of ['tariff', 'install-cost', 'price-date', 'price-source']) {
     $(id).oninput = financeChanged;
@@ -382,6 +664,15 @@ export function initUI() {
       $('add-layout').onclick = panels.addLayout;
       $('clear-panels').onclick = panels.clear;
     },
+    bindCity(city, handlers = {}) {
+      const places = (city?.pickables || []).map(mesh => mesh.userData?.building).filter(Boolean);
+      if (!places.length) places.push(...(city?.roofs || []).map(roof => roof.userData?.building).filter(Boolean));
+      cityRoofBuildings = [...new Set(places)];
+      focusBuilding = typeof handlers.focusBuilding === 'function' ? handlers.focusBuilding : null;
+    },
+    setPlaying, setControlsOpen, closeOverlays, applyPreset, exportReport, buildReport,
+    openPortfolio, closePortfolio, addToCompare, refreshPortfolio,
+    getCompare: () => compare.slice(),
     getWeather: () => weatherForPhysics(state.weather),
     getWeatherSnapshot: () => state.weather,
     getCalendar() {
