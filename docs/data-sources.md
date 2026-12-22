@@ -1,13 +1,20 @@
 # Data sources and model boundaries
 
-## Geographic references
+## Geographic data (OpenStreetMap)
 
-SunPath's central-Cairo arrangement is a visual planning context. Cairo Tower is placed on the Gezira-side of the Nile and Qasr El Nil spans from the Tahrir/Downtown side toward Gezira. The source coordinates consulted were:
+The Phase 3 scene is built from real OpenStreetMap (OSM) geometry in a central-Cairo window:
 
-- [Cairo Tower](https://en.wikipedia.org/wiki/Cairo_Tower): 30.04583, 31.22444.
-- [Qasr El Nil Bridge](https://en.wikipedia.org/wiki/Qasr_El_Nil_Bridge): 30.043747, 31.229464; the reference describes its Downtown/Tahrir–Gezira relationship.
+- **Window:** latitude 30.0385–30.0605 N, longitude 31.213–31.243 E.
+- **Projection:** local tangent plane anchored at 30.0444 N, 31.2357 E; **1 scene unit = 1 metre**, +X east, −Z north. Metres per degree: latitude 110,540; longitude `111,320 × cos(30.0444°)` ≈ 96,362.79. This is a flat local projection, adequate for a ~3 km window but not a global map projection.
+- **Water:** Nile east branch (OSM way 699870993), west branch (699870991) and Gezira island shoreline (closed way 42409050), clipped to the window and simplified with Ramer–Douglas–Peucker at 2.5 m. The three polygons share the simplified shore chains so they meet without gaps or overlaps.
+- **Roads and bridges:** 265 OSM highway ways (motorway to tertiary, with links), clipped to the window and simplified at 2.5 m with bridge junctions protected. Widths are class-based assumptions (motorway 13 m, trunk 12 m, primary 10 m, secondary 8 m, tertiary 6 m, links narrower) because OSM rarely tags width. 49 bridge ways (Qasr Al Nil, 6th October, 15th May and unnamed ramps/viaducts) carry the OSM `bridge` tag; decks are rendered at 6 m, 8 m or 11 m for the two major flyovers with piers, railings and 35 m ramps where a bridge meets the ground network. Every bridge way has a mapped OSM junction (`joints`) with a joining road, and every bridge component reaches a ground road (checked by `tests/geography.test.html`).
+- **Buildings:** 79 OSM building ways plus 7 clearly labelled illustrative buildings. Each footprint is an **oriented bounding box (OBB) approximation** of the OSM polygon, not the polygon itself; `approximate: true` is recorded for every building and shown in the inspector. Where an OBB would touch mapped roads, water, parks or another building, it is scaled down around the OSM centroid until it clears them (25 of 79 OSM buildings were shrunk). Heights come from the OSM `height` tag when present, else `building:levels × 3.2 m`, else a class-based estimate; the inspector names that source.
+- **Landmarks and required coverage:** Egyptian Museum (way 10873198, 16 m OSM height), Omar Makram Mosque, Gezira Mosque, El-Rahma Mosque, Qasr el Nil Theatre, Nile Ritz-Carlton, Steigenberger El Tahrir, Koshary Abou Tarek, Le Grillon, Abu Khaled, Al Gomhouriya, Reda Macaroni, Fasahat Somaya, Zamalek/Dokki/Agouza police, Kasr El Dobara Church, museums, ministries and hotels come from OSM. Cairo Tower is mapped at 30.04603, 31.224313 on Gezira with OSM way 767933342 and a 187 m `height` tag. Two riverside venues (Al-Basha and Nile Maxime) could not be given a collision-free OBB in the window and were rejected; they are likely moored boats rather than buildings.
+- **Illustrative additions:** Central Cairo has no OSM-mapped fire, water or electricity stations inside this small window (3 fire/water/electricity kinds were required by the task). Two named stations of each kind were therefore placed on free land near the relevant districts, plus the "Cairo Solar Pilot" demo building near Tahrir. These 7 objects carry `source: "illustrative"`, `osmMapped: false`, `approximate: true` and the inspector says "illustrative location (not mapped in OpenStreetMap)". Their positions and dimensions are not survey data.
+- **Parks and street furniture:** El Tahrir Square, Al Horreya Garden, El Andalos Park and River Park use OSM park/garden boundaries simplified at 3 m. Trees and lamps are procedurally placed on verified free land (procedural placement is not OSM data) and are tested clear of water, buildings and road ribbons.
+- **Attribution:** Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under the Open Database License (ODbL 1.0). The attribution and licence are shown in the footer and stored in `js/geography.js` and `js/cairo-data.js`.
 
-The model is deliberately simplified: its local coordinate unit is approximately 25 m, building footprints/heights are illustrative, and it must not be treated as a map, a precise distance measure, or a representation of any real building.
+`js/cairo-data.js` is generated from the OSM API 0.6 map tiles by a temporary Phase 3 generator script and should be regenerated rather than hand-edited. Geometry, collision clearances (0.85 m from road edges, 1.5 m from water, 1.2 m between buildings, 0.5 m from parks), attribution and real-coordinate checks run automatically in `tests/geography.test.html`.
 
 ## Weather
 

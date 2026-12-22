@@ -6,9 +6,8 @@ import { initPanels } from './panels.js';
 import { initUI, dateParts } from './ui.js';
 import { createWeatherEffects } from './weather-effects.js';
 
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, .1, 900);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 8, 14000);
 scene.background = new THREE.Color(0x87b8cb);
-camera.position.set(125, 115, 165);
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
 catch (error) { document.body.insertAdjacentHTML('beforeend', '<p>WebGL is unavailable. Enable hardware acceleration and reload.</p>'); throw error; }
@@ -23,21 +22,24 @@ document.body.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = .055;
-controls.target.set(22, 4, 0);
-controls.maxPolarAngle = Math.PI / 2.08; controls.minDistance = 22; controls.maxDistance = 380;
+controls.maxPolarAngle = Math.PI / 2.08;
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
 
 const city = createCity(scene);
-const sun = createSun(scene, city.nightLights);
-const weatherEffects = createWeatherEffects(scene);
+const center = city.geography.center, span = city.geography.span;
+camera.position.copy(center).add(new THREE.Vector3(1500, 1500, 2300));
+controls.target.copy(center);
+controls.minDistance = 30; controls.maxDistance = 6000;
+const sun = createSun(scene, city.nightLights, { center, shadowSpan: Math.max(span.width, span.depth) * .6 });
+const weatherEffects = createWeatherEffects(scene, { center: [center.x, 0, center.z], span: Math.max(span.width, span.depth) });
 const ui = initUI();
 const panels = initPanels(scene, camera, renderer, city, ui.select);
 ui.bindPanels(panels);
 
-function moveTo(target, distance = 92, height = 55) {
+function moveTo(target, distance = 300, height = 160) {
   const start = camera.position.clone(), end = target.clone().add(new THREE.Vector3(distance * .72, height, distance));
   const from = performance.now();
   function step(now) {
@@ -48,8 +50,8 @@ function moveTo(target, distance = 92, height = 55) {
   }
   requestAnimationFrame(step);
 }
-document.getElementById('reset-view').onclick = () => moveTo(new THREE.Vector3(22, 4, 0), 165, 115);
-document.getElementById('focus-tower').onclick = () => moveTo(city.focus.tower, 47, 27);
+document.getElementById('reset-view').onclick = () => moveTo(center, 2100, 1400);
+document.getElementById('focus-tower').onclick = () => moveTo(new THREE.Vector3(city.focus.tower.x, 70, city.focus.tower.z), 380, 170);
 
 const clock = new THREE.Clock();
 function animate() {

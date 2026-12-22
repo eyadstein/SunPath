@@ -1,5 +1,6 @@
 import { daylightHours } from './sun.js';
 import { POTENTIAL_KWP_PER_M2 } from './panels.js';
+import { describeBuilding } from './geography.js';
 import {
   PRESETS, presetWeather, loadingWeather, unavailableWeather, weatherFromDay, weatherFromLive,
   weatherSummary, weatherForPhysics, cairoNow, dateStringForDay, selectedTimeLabel,
@@ -200,7 +201,7 @@ export function initUI() {
     };
     inspector.classList.remove('hidden');
     $('building-name').textContent = building.name;
-    $('building-area').textContent = `${building.type || building.kind || 'building'} · ${building.approximate === false ? 'mapped reference' : 'approximate model'} elevation ${building.height ?? building.h ?? 0} m`;
+    $('building-area').textContent = describeBuilding(building);
     $('usable-area').textContent = building.usable ? `${building.usable} m²` : 'No modeled solar roof';
     $('system-size').textContent = building.usable ? `${selected.kw.toFixed(1)} kWp potential` : 'Not applicable';
     $('add-layout').disabled = !building.roof; $('clear-panels').disabled = !building.roof;

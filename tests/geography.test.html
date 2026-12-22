@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>geography.js checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { CAIRO_DATA } from '../js/cairo-data.js';
+    import { createCity } from '../js/city.js';
+    import { project, unproject, describeBuilding, ATTRIBUTION, WINDOW, ORIGIN } from '../js/geography.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+    const rad = d => d * Math.PI / 180;
+
+    // Independent geometry helpers: the checks below must not trust the same
+    // collision code they are validating.
+    const MLAT = 110540, MLON = 111320 * Math.cos(rad(30.0444));
+    const pr = ([lat, lon]) => [(lon - 31.2357) * MLON, -(lat - 30.0444) * MLAT];
+    const rect = (cx, cz, w, d, deg) => {
+      const t = rad(deg), ux = Math.cos(t), uz = -Math.sin(t), vx = Math.sin(t), vz = Math.cos(t);
+      return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([sx, sz]) => [cx + ux * sx * w / 2 + vx * sz * d / 2, cz + uz * sx * w / 2 + vz * sz * d / 2]);
+    };
+    const orient = (a, b, c) => (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]);
+    const pointSeg = (p, a, b) => {
+      const dx = b[0]-a[0], dz = b[1]-a[1], l2 = dx*dx + dz*dz;
+      const t = l2 ? Math.max(0, Math.min(1, ((p[0]-a[0])*dx + (p[1]-a[1])*dz) / l2)) : 0;
+      return Math.hypot(p[0] - (a[0] + t*dx), p[1] - (a[1] + t*dz));
+    };
+    const segIntersect = (a, b, c, d) => {
+      const o1 = orient(a,b,c), o2 = orient(a,b,d), o3 = orient(c,d,a), o4 = orient(c,d,b);
+      if (o1*o2 < 0 && o3*o4 < 0) return true;
+      const on = (p, q, r) => Math.abs(orient(p,q,r)) < 1e-9 && r[0] >= Math.min(p[0],q[0])-1e-9 && r[0] <= Math.max(p[0],q[0])+1e-9 && r[1] >= Math.min(p[1],q[1])-1e-9 && r[1] <= Math.max(p[1],q[1])+1e-9;
+      return on(a,b,c) || on(a,b,d) || on(c,d,a) || on(c,d,b);
+    };
+    const segDist = (a, b, c, d) => segIntersect(a,b,c,d) ? 0 : Math.min(pointSeg(a,c,d), pointSeg(b,c,d), pointSeg(c,a,b), pointSeg(d,a,b));
+    const pointInPoly = (p, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, zi] = poly[i], [xj, zj] = poly[j];
+        if ((zi > p[1]) !== (zj > p[1])) {
+          const x = (xj - xi) * (p[1] - zi) / (zj - zi) + xi;
+          if (p[0] < x) inside = !inside;
+        }
+      }
+      return inside;
+    };
+    const pointInConvex = (p, poly) => {
+      let sign = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const c = orient(poly[i], poly[(i + 1) % poly.length], p);
+        if (Math.abs(c) < 1e-9) continue;
+        const s = Math.sign(c);
+        if (!sign) sign = s; else if (s !== sign) return false;
+      }
+      return true;
+    };
+    const rectPolyDist = (r, poly, closed = true) => {
+      const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+      if (!closed) edges.pop();
+      for (const p of poly) if (pointInConvex(p, r)) return 0;
+      for (const p of r) if (closed && pointInPoly(p, poly)) return 0;
+      let best = Infinity;
+      const redges = r.map((p, i) => [p, r[(i + 1) % r.length]]);
+      for (const [a, b] of edges) for (const [c, d] of redges) best = Math.min(best, segDist(a, b, c, d));
+      return best;
+    };
+    const rectRectDist = (r1, r2) => rectPolyDist(r1, r2);
+    const polylineRectDist = (run, r) => {
+      let best = Infinity;
+      for (let i = 0; i < run.length - 1; i++) best = Math.min(best, rectPolyDist(r, [run[i], run[i + 1]], false));
+      return best;
+    };
+    const area = poly => Math.abs(poly.reduce((s, p, i) => s + p[0] * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * p[1], 0)) / 2;
+
+    const roads = CAIRO_DATA.roads.map(r => ({ ...r, runs: r.runs.map(run => run.map(pr)) }));
+    const bridges = roads.filter(r => r.bridge);
+    const water = { east: CAIRO_DATA.water.east.map(pr), west: CAIRO_DATA.water.west.map(pr), island: CAIRO_DATA.water.island.map(pr) };
+    const buildings = CAIRO_DATA.buildings.map(b => {
+      const [x, z] = pr([b.lat, b.lon]);
+      return { ...b, x, z, rect: rect(x, z, b.w, b.d, b.rot) };
+    });
+    const parks = CAIRO_DATA.parks.map(p => ({ ...p, poly: p.polygon.map(pr) }));
+    const inWater = p => pointInPoly(p, water.east) || pointInPoly(p, water.west);
+    const xzBounds = { xMin: pr([WINDOW.latMin, WINDOW.lonMin])[0], xMax: pr([WINDOW.latMax, WINDOW.lonMax])[0],
+      zMin: pr([WINDOW.latMax, WINDOW.lonMax])[1], zMax: pr([WINDOW.latMin, WINDOW.lonMin])[1] };
+
+    test('projection round-trips and keeps real metre distances', () => {
+      const o = project(30.0444, 31.2357);
+      assert(near(o.x, 0, 1e-6) && near(o.z, 0, 1e-6), `origin projects to ${o.x},${o.z}`);
+      const tower = project(30.04603, 31.224313);
+      assert(tower.x < -900 && tower.z < 0, `Cairo Tower should sit west and north of origin: ${tower.x},${tower.z}`);
+      const back = unproject(tower.x, tower.z);
+      assert(near(back.lat, 30.04603, 1e-9) && near(back.lon, 31.224313, 1e-9), 'project/unproject does not round-trip');
+      const a = project(30.043474, 31.227583), b = project(30.04397, 31.232292);
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      assert(length > 450 && length < 465, `Qasr El Nil OSM span should be ~457 m, got ${length.toFixed(1)} m`);
+      assert(near(ORIGIN.lat, 30.0444) && near(ORIGIN.lon, 31.2357), 'origin metadata drifted');
+    });
+
+    test('data and UI carry OpenStreetMap ODbL attribution', () => {
+      assert(/OpenStreetMap/.test(CAIRO_DATA.attribution), 'data attribution missing OSM');
+      assert(/ODbL/.test(CAIRO_DATA.license), 'data license missing ODbL');
+      assert(/OpenStreetMap/.test(ATTRIBUTION.text) && /openstreetmap\.org\/copyright/.test(ATTRIBUTION.url), 'geography attribution incomplete');
+      assert(/ODbL/.test(ATTRIBUTION.license), 'geography license missing ODbL');
+      for (const key of ['latMin', 'latMax', 'lonMin', 'lonMax']) assert(near(WINDOW[key], CAIRO_DATA.window[key], 1e-12), `window ${key} mismatch`);
+    });
+
+    test('Nile east and west branches wrap a land island', () => {
+      const eastArea = area(water.east), westArea = area(water.west), islandArea = area(water.island);
+      assert(eastArea > 500000 && eastArea < 1100000, `east branch area ${eastArea.toFixed(0)} m²`);
+      assert(westArea > 200000 && westArea < 600000, `west branch area ${westArea.toFixed(0)} m²`);
+      assert(islandArea > 1000000 && islandArea < 2600000, `island area ${islandArea.toFixed(0)} m²`);
+      const eastSample = pr([30.05, 31.2293]), westSample = pr([30.05, 31.2182]);
+      const tower = pr([30.04603, 31.224313]), riverPark = pr([30.04919, 31.22703]);
+      assert(pointInPoly(eastSample, water.east) && !pointInPoly(eastSample, water.west) && !pointInPoly(eastSample, water.island), 'east branch sample is not east water');
+      assert(pointInPoly(westSample, water.west) && !pointInPoly(westSample, water.east) && !pointInPoly(westSample, water.island), 'west branch sample is not west water');
+      assert(pointInPoly(tower, water.island) && !inWater(tower), 'Cairo Tower is not on Gezira land');
+      assert(pointInPoly(riverPark, water.island), 'River Park is not on Gezira land');
+      assert(!inWater(pr([30.05, 31.235])) && !inWater(pr([30.05, 31.214])), 'mainland sample was flooded');
+    });
+
+    test('Nile water polygons never overlap each other', () => {
+      let overlap = 0;
+      for (let x = xzBounds.xMin; x <= xzBounds.xMax; x += 45) for (let z = xzBounds.zMin; z <= xzBounds.zMax; z += 45) {
+        const p = [x, z];
+        if ((pointInPoly(p, water.east) && pointInPoly(p, water.west)) ||
+            (pointInPoly(p, water.east) && pointInPoly(p, water.island)) ||
+            (pointInPoly(p, water.west) && pointInPoly(p, water.island))) overlap++;
+      }
+      assert(overlap === 0, `${overlap} sampled points fall in two water/land polygons`);
+    });
+
+    test('road network covers central Cairo and stays out of the Nile', () => {
+      assert(roads.length >= 200, `only ${roads.length} road ways`);
+      const classes = new Set(roads.map(r => r.class));
+      for (const c of ['motorway', 'primary', 'secondary', 'tertiary', 'primary_link']) assert(classes.has(c), `missing road class ${c}`);
+      for (const r of roads) {
+        assert(r.width > 0, `${r.id} has no width`);
+        for (const run of r.runs) {
+          assert(run.length >= 2, `${r.id} has a degenerate run`);
+          for (const [x, z] of run) assert(x >= xzBounds.xMin - 2 && x <= xzBounds.xMax + 2 && z >= xzBounds.zMin - 2 && z <= xzBounds.zMax + 2, `${r.id} point outside window`);
+        }
+      }
+      const names = roads.map(r => r.name).join(' | ');
+      for (const required of [/Qasr Al Nil Bridge/i, /6th October Bridge/i, /15th May Bridge/i, /Al Tahrir Street/i, /Kornish Al Nil Street/i, /Al Gala' Street/i]) assert(required.test(names), `missing ${required}`);
+      let wet = 0;
+      for (const r of roads) if (!r.bridge) for (const run of r.runs) for (let i = 0; i < run.length - 1; i++) {
+        for (const t of [0.25, 0.5, 0.75]) {
+          const p = [run[i][0] + t * (run[i+1][0] - run[i][0]), run[i][1] + t * (run[i+1][1] - run[i][1])];
+          if (inWater(p)) wet++;
+        }
+      }
+      assert(wet === 0, `${wet} non-bridge road centreline samples fall in the Nile`);
+    });
+
+    test('every bridge joins the ground road network', () => {
+      assert(bridges.length >= 40, `only ${bridges.length} bridge ways`);
+      const byId = new Map(roads.map(r => [r.id, r]));
+      const parent = new Map();
+      const find = x => { if (!parent.has(x)) parent.set(x, x); while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+      const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+      for (const b of bridges) {
+        assert(b.deck > 2, `${b.id} bridge deck is ${b.deck} m`);
+        assert(b.ramps.length === b.runs.length, `${b.id} ramp data does not match runs`);
+        assert((b.joints || []).length > 0, `${b.id} has no mapped junction`);
+        for (const joint of b.joints) {
+          const p = pr(joint.p);
+          let joined = 0;
+          for (const otherId of joint.with) {
+            const other = byId.get(otherId);
+            assert(other, `${b.id} joint references missing way ${otherId}`);
+            const d = Math.min(...other.runs.map(run => run.slice(1).reduce((m, q, i) => Math.min(m, pointSeg(p, run[i], q)), Infinity)));
+            if (d <= 0.25) joined++;
+            if (other.bridge) union(b.id, other.id);
+          }
+          assert(joined > 0, `${b.id} junction at ${joint.p} is not on a joining road`);
+        }
+      }
+      const ground = new Map();
+      for (const b of bridges) for (const joint of b.joints) for (const otherId of joint.with) {
+        const other = byId.get(otherId);
+        if (!other.bridge) ground.set(find(b.id), true);
+      }
+      for (const b of bridges) assert(ground.get(find(b.id)), `bridge ${b.id} component never reaches a ground road`);
+    });
+
+    test('real bridge names and deck heights are present', () => {
+      const qasr = bridges.filter(r => /Qasr Al Nil/i.test(r.name));
+      const october = bridges.filter(r => /6th October/i.test(r.name));
+      const may = bridges.filter(r => /15th May/i.test(r.name));
+      assert(qasr.length >= 2, 'Qasr El Nil bridge ways missing');
+      assert(qasr.some(r => r.ramps.some(x => x[0] && x[1])), 'Qasr El Nil has no ground ramps');
+      assert(october.length >= 2 && Math.max(...october.map(r => r.deck)) >= 10, '6th October deck height missing');
+      assert(may.length >= 4 && Math.max(...may.map(r => r.deck)) >= 7, '15th May deck height missing');
+    });
+
+    test('buildings expose honest OSM and illustrative sources', () => {
+      assert(buildings.length >= 60, `only ${buildings.length} buildings`);
+      for (const b of buildings) {
+        assert(b.id && b.name && b.kind, 'building identity missing');
+        assert(Number.isFinite(b.lat) && Number.isFinite(b.lon) && b.lat > WINDOW.latMin && b.lat < WINDOW.latMax, `${b.name} has no real latitude`);
+        assert(b.w >= 6 && b.d >= 6 && b.h > 2.5, `${b.name} has unusable dimensions`);
+        assert(b.rot >= -90 && b.rot <= 90, `${b.name} rotation ${b.rot}`);
+        assert(b.approximate === true, `${b.name} is not labelled approximate`);
+        assert(b.source === 'osm' || b.source === 'illustrative', `${b.name} source ${b.source}`);
+        assert(b.heightSource, `${b.name} has no height source`);
+        if (b.source === 'osm') assert(/^\d+$/.test(String(b.osmId)) && b.osmId === b.id, `${b.name} lacks an OSM way id`);
+        else assert(b.osmMapped === false && b.osmId === null, `${b.name} illustrative source is unclear`);
+      }
+      const kinds = new Set(buildings.map(b => b.kind));
+      for (const k of ['mosque', 'restaurant', 'police', 'museum', 'hotel', 'fire', 'water', 'electricity']) assert(kinds.has(k), `missing ${k} coverage`);
+      for (const k of ['fire', 'water', 'electricity']) assert(buildings.filter(b => b.kind === k).every(b => b.source === 'illustrative'), `${k} should be explicitly illustrative`);
+    });
+
+    test('landmarks use their real OSM coordinates and heights', () => {
+      const museum = buildings.find(b => b.osmId === '10873198');
+      assert(museum && /Egyptian Museum/i.test(museum.name), 'Egyptian Museum missing');
+      const d = Math.hypot(museum.x - pr([30.047849, 31.233598])[0], museum.z - pr([30.047849, 31.233598])[1]);
+      assert(d < 15, `Egyptian Museum moved ${d.toFixed(1)} m`);
+      assert(near(museum.h, 16, 0.01) && /OSM height tag/.test(museum.heightSource), `Egyptian Museum height ${museum.h} from ${museum.heightSource}`);
+      const omar = buildings.find(b => /Omar Makram/i.test(b.name));
+      assert(omar && Math.hypot(omar.x - pr([30.043203, 31.233941])[0], omar.z - pr([30.043203, 31.233941])[1]) < 12, 'Omar Makram Mosque is misplaced');
+      assert(near(omar.h, 12, 0.01), `Omar Makram height ${omar.h}`);
+      const tower = CAIRO_DATA.landmarks.find(l => /Cairo Tower/i.test(l.name));
+      assert(tower && near(tower.height, 187) && /OSM height tag/.test(tower.heightSource), 'Cairo Tower height/source missing');
+      assert(Math.hypot(tower.lon - 31.224313, tower.lat - 30.04603) < 1e-5, 'Cairo Tower coordinates drifted');
+    });
+
+    test('required mosques, restaurants, police, stations and parks exist', () => {
+      const names = buildings.map(b => b.name).join(' | ');
+      for (const required of [/Omar Makram/i, /Gezira Mosque/i, /El-Rahma/i, /Koshary Abou Tarek/i, /Le Grillon/i, /Abu Khaled/i, /Al Gomhouriya/i, /Zamalek Police/i, /Dokki Police/i, /Agouza Police/i, /Fire Station/i, /Water/i, /Electricity/i]) assert(required.test(names), `missing ${required}`);
+      assert(buildings.filter(b => b.kind === 'mosque').length >= 3, 'fewer than 3 mosques');
+      assert(buildings.filter(b => b.kind === 'restaurant').length >= 6, 'fewer than 6 restaurants');
+      assert(buildings.filter(b => b.kind === 'police').length >= 3, 'fewer than 3 police stations');
+      const parkNames = parks.map(p => p.name).join(' | ');
+      for (const required of [/Tahrir/i, /Horreya/i, /Andalos/i, /River Park/i]) assert(required.test(parkNames), `missing park ${required}`);
+      assert(parks.length >= 4, 'fewer than 4 parks');
+      const roadNames = roads.map(r => r.name).join(' | ');
+      for (const required of [/Qasr Al Nil/i, /6th October/i, /15th May/i]) assert(required.test(roadNames), `missing bridge ${required}`);
+    });
+
+    test('buildings never overlap roads, water, parks or each other', () => {
+      const clashes = [];
+      for (const b of buildings) {
+        assert(!inWater([b.x, b.z]), `${b.name} centre is in the Nile`);
+        for (const [x, z] of b.rect) assert(!inWater([x, z]), `${b.name} corner is in the Nile`);
+        for (const [name, poly] of Object.entries(water)) {
+          if (name === 'island') continue;
+          const d = rectPolyDist(b.rect, poly);
+          if (d < 0.25) clashes.push(`${b.name} is ${d.toFixed(2)} m from ${name} water`);
+        }
+        for (const r of roads) for (const run of r.runs) {
+          const d = polylineRectDist(run, b.rect) - r.width / 2;
+          if (d < 0.25) { clashes.push(`${b.name} is ${d.toFixed(2)} m from ${r.id} ${r.name || r.class}`); break; }
+        }
+        for (const p of parks) {
+          const d = rectPolyDist(b.rect, p.poly);
+          if (d < 0.1) clashes.push(`${b.name} is ${d.toFixed(2)} m from ${p.name}`);
+        }
+        for (const other of buildings) if (other !== b) {
+          const d = rectRectDist(b.rect, other.rect);
+          if (d < 0.3) { clashes.push(`${b.name} is ${d.toFixed(2)} m from ${other.name}`); break; }
+        }
+        if (clashes.length > 8) break;
+      }
+      assert(clashes.length === 0, clashes.join('; '));
+    });
+
+    test('every building footprint lies inside the mapped window', () => {
+      for (const b of buildings) for (const [x, z] of b.rect) {
+        assert(x >= xzBounds.xMin - 1 && x <= xzBounds.xMax + 1 && z >= xzBounds.zMin - 1 && z <= xzBounds.zMax + 1, `${b.name} leaves the mapped window`);
+      }
+    });
+
+    test('parks are mapped land inside the window', () => {
+      for (const p of parks) {
+        assert(p.area >= 500, `${p.name} is too small to be a park`);
+        assert(p.source === 'osm' && /^\d+$/.test(String(p.osmId)), `${p.name} is not labelled as OSM`);
+        assert(p.poly.length >= 4, `${p.name} polygon is degenerate`);
+        for (const [x, z] of p.poly) {
+          assert(!inWater([x, z]), `${p.name} polygon enters the Nile`);
+          assert(x >= xzBounds.xMin - 1 && x <= xzBounds.xMax + 1 && z >= xzBounds.zMin - 1 && z <= xzBounds.zMax + 1, `${p.name} leaves the window`);
+        }
+      }
+    });
+
+    test('trees and lamps sit on clear land', () => {
+      assert(CAIRO_DATA.trees.length >= 40 && CAIRO_DATA.lamps.length >= 30, 'too few trees/lamps');
+      for (const [lat, lon] of [...CAIRO_DATA.trees, ...CAIRO_DATA.lamps]) {
+        const p = pr([lat, lon]);
+        assert(!inWater(p), 'tree or lamp is in the Nile');
+        for (const b of buildings) assert(!pointInConvex(p, b.rect), `tree or lamp is inside ${b.name}`);
+        for (const r of roads) for (const run of r.runs) for (let i = 0; i < run.length - 1; i++) {
+          assert(pointSeg(p, run[i], run[i + 1]) >= r.width / 2 + 0.05, `tree or lamp blocks ${r.id} ${r.name || r.class}`);
+        }
+      }
+    });
+
+    test('inspector labels name the data source and approximation', () => {
+      const museum = buildings.find(b => b.osmId === '10873198');
+      const museumLabel = describeBuilding(museum);
+      assert(/OpenStreetMap way 10873198/.test(museumLabel), museumLabel);
+      assert(/oriented-box/.test(museumLabel) && /approximation/.test(museumLabel), museumLabel);
+      assert(/16 m/.test(museumLabel) && /OSM height tag/.test(museumLabel), museumLabel);
+      const fire = buildings.find(b => b.kind === 'fire');
+      const fireLabel = describeBuilding(fire);
+      assert(/illustrative location/.test(fireLabel) && /not mapped in OpenStreetMap/.test(fireLabel), fireLabel);
+      assert(/approximate model/.test(fireLabel), fireLabel);
+      const koshary = buildings.find(b => /Koshary/i.test(b.name));
+      assert(/estimated height/.test(describeBuilding(koshary)), describeBuilding(koshary));
+    });
+
+    test('createCity keeps real-scale geography and roof orientation', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      scene.updateMatrixWorld(true);
+      assert(city.geography && city.geography.span.width > 2500 && city.geography.span.depth > 2000, 'city did not expose real-scale span');
+      assert(near(city.geography.window.latMin, WINDOW.latMin, 1e-12), 'city window mismatch');
+      assert(city.roofs.length >= 60, `only ${city.roofs.length} roofs`);
+      for (const roof of city.roofs) {
+        const info = roof.userData.building;
+        assert(info && info.roof === roof, 'roof is not linked to its building');
+        assert(roof.geometry.type === 'BoxGeometry', `${info.name} roof is not a box`);
+        assert(near(roof.geometry.parameters.width, info.w, 0.01) && near(roof.geometry.parameters.depth, info.d, 0.01), `${info.name} roof size mismatch`);
+        assert(near(roof.rotation.y, rad(info.rot), 1e-6), `${info.name} roof rotation mismatch`);
+        assert(near(roof.position.x, info.x, 0.01) && near(roof.position.z, info.z, 0.01), `${info.name} roof is off centre`);
+        assert(near(roof.position.y, info.h + 0.225, 0.01), `${info.name} roof floats`);
+        assert(info.usable > 0 && info.usable <= info.w * info.d * 0.63, `${info.name} usable area invalid`);
+        const body = city.pickables.find(o => o.userData.building === info && o.geometry?.type === 'BoxGeometry' && o.geometry.parameters.height === info.h);
+        assert(body, `${info.name} has no body`);
+        assert(near(body.rotation.y, rad(info.rot), 1e-6), `${info.name} body rotation mismatch`);
+        assert(near(body.position.y - info.h / 2, 0, 0.01), `${info.name} body is not grounded`);
+      }
+    });
+
+    test('Cairo Tower model reaches 187 m from the ground', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      scene.updateMatrixWorld(true);
+      const parts = city.pickables.filter(o => /Cairo Tower/i.test(o.userData.building?.name || ''));
+      assert(parts.length > 2, 'Cairo Tower model parts missing');
+      const box = new THREE.Box3();
+      for (const part of parts) box.union(new THREE.Box3().setFromObject(part));
+      assert(box.min.y >= -0.01 && box.min.y < 1.5, `tower base is not on the ground: ${box.min.y}`);
+      assert(box.max.y >= 186 && box.max.y <= 188, `tower top is ${box.max.y} m, expected 187 m`);
+      const target = project(30.04603, 31.224313);
+      assert(Math.hypot(city.focus.tower.x - target.x, city.focus.tower.z - target.z) < 2, 'focus target is not Cairo Tower');
+    });
+
+    test('bridge decks are elevated and supported', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const expected = new Set(CAIRO_DATA.roads.filter(r => r.bridge).map(r => r.id));
+      assert(city.bridgeInfo.length === expected.size, `bridgeInfo has ${city.bridgeInfo.length}/${expected.size} bridges`);
+      for (const info of city.bridgeInfo) {
+        assert(expected.has(info.id), `unexpected bridge ${info.id}`);
+        assert(info.deck > 2 && info.supports >= 1, `${info.id} deck ${info.deck} supports ${info.supports}`);
+      }
+    });
+
+    test('water and parks are rendered flat on the ground', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      assert(city.water.children.length >= 2, 'water meshes missing');
+      for (const mesh of city.water.children) assert(mesh.position.y >= 0 && mesh.position.y < 1, 'water is floating');
+      assert(city.parks.length === CAIRO_DATA.parks.length, 'park meshes missing');
+      for (const park of city.parks) {
+        assert(park.position.y >= 0 && park.position.y < 1, `${park.userData.building.name} is floating`);
+        assert(park.geometry.attributes.position.count >= 3, `${park.userData.building.name} has no polygon`);
+      }
+    });
+
+    test('traffic stays on the scene roads', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      assert(city.traffic.length >= 10, `only ${city.traffic.length} traffic cars`);
+      assert(city.animate.length >= 1, 'no animation callbacks');
+      city.animate[0](0.016, { cloud: 0, wind: 0, rain: 0, temperature: 25 });
+      for (const car of city.traffic) {
+        assert(Number.isFinite(car.car.position.x) && Number.isFinite(car.car.position.z), 'traffic position is not finite');
+        assert(car.car.position.x >= xzBounds.xMin - 5 && car.car.position.x <= xzBounds.xMax + 5, 'traffic left the window');
+        assert(car.car.position.z >= xzBounds.zMin - 5 && car.car.position.z <= xzBounds.zMax + 5, 'traffic left the window');
+        assert(car.car.position.y >= 0, 'traffic car is below ground');
+      }
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>
