@@ -2,25 +2,47 @@ import * as THREE from 'three';
 export const CAIRO = { latitude: 30.0444, longitude: 31.2357 };
 const RAD = Math.PI / 180;
 /** Deterministic local-solar-clock geometry; it is not a replacement for a site survey. */
-export function sunPosition(month, hour, latitude = CAIRO.latitude) {
-  const day = [15,46,74,105,135,162,198,228,258,288,318,344][month - 1];
+export function sunPosition(month, hour, latitude = CAIRO.latitude, dayOfMonth = 15) {
+  const monthStarts = [0,31,59,90,120,151,181,212,243,273,304,334];
+  const day = monthStarts[month - 1] + dayOfMonth;
   const declination = 23.44 * RAD * Math.sin((360 * RAD / 365) * (day - 81));
   const phi = latitude * RAD, hourAngle = (hour - 12) * 15 * RAD;
-  const altitude = Math.asin(Math.sin(phi)*Math.sin(declination) + Math.cos(phi)*Math.cos(declination)*Math.cos(hourAngle));
-  const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle)*Math.sin(phi) - Math.tan(declination)*Math.cos(phi));
+  const up = Math.sin(phi)*Math.sin(declination) + Math.cos(phi)*Math.cos(declination)*Math.cos(hourAngle);
+  const east = -Math.cos(declination)*Math.sin(hourAngle);
+  const north = Math.cos(phi)*Math.sin(declination) - Math.sin(phi)*Math.cos(declination)*Math.cos(hourAngle);
+  const altitude = Math.asin(THREE.MathUtils.clamp(up,-1,1));
+  const azimuth = (Math.atan2(east,north) + Math.PI*2) % (Math.PI*2);
   return { altitude, azimuth };
 }
-export function createSun(scene) {
+export function daylightHours(month, dayOfMonth = 15, latitude = CAIRO.latitude) {
+  const monthStarts = [0,31,59,90,120,151,181,212,243,273,304,334];
+  const day = monthStarts[month - 1] + dayOfMonth;
+  const declination = 23.44 * RAD * Math.sin((360 * RAD / 365) * (day - 81));
+  const argument = -Math.tan(latitude * RAD) * Math.tan(declination);
+  if (argument >= 1) return 0;
+  if (argument <= -1) return 24;
+  return 2 * Math.acos(argument) / RAD / 15;
+}
+export function createSun(scene, nightLights = []) {
   const direction = new THREE.Vector3(), light = new THREE.DirectionalLight(0xffe0a5, 3.2);
   light.castShadow = true; light.shadow.mapSize.set(2048,2048);
   Object.assign(light.shadow.camera, { left:-115, right:115, top:115, bottom:-115, near:1, far:310 });
-  scene.add(light, new THREE.HemisphereLight(0x8dc4d9,0x332317,1.1));
+  scene.add(light, new THREE.HemisphereLight(0x8dc4d9,0x332317,1.35), new THREE.AmbientLight(0xffffff, .28));
   const sun = new THREE.Mesh(new THREE.SphereGeometry(2.5,20,20),new THREE.MeshBasicMaterial({color:0xfff1bf})); scene.add(sun);
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(2.1,18,14),new THREE.MeshStandardMaterial({color:0xdce6ed,emissive:0x26323d,roughness:.75})); scene.add(moon);
+  const starPositions = new Float32Array(360 * 3);
+  for (let i=0;i<360;i++) { const y=Math.random()*.92+.08, angle=Math.random()*Math.PI*2, radius=300; starPositions[i*3]=Math.cos(angle)*radius*Math.sqrt(1-y*y); starPositions[i*3+1]=radius*y; starPositions[i*3+2]=Math.sin(angle)*radius*Math.sqrt(1-y*y); }
+  const starGeometry=new THREE.BufferGeometry();starGeometry.setAttribute('position',new THREE.BufferAttribute(starPositions,3));
+  const stars=new THREE.Points(starGeometry,new THREE.PointsMaterial({color:0xe8efff,size:1.15,transparent:true,opacity:0,depthWrite:false}));scene.add(stars);
+  const moonLight=new THREE.DirectionalLight(0x8299c2,0);scene.add(moonLight);
   let position = sunPosition(6,12);
-  return { update(month,hour) { position=sunPosition(month,hour); const alt=Math.max(position.altitude,-.12);
+  return { update(month,hour,dayOfMonth=15) { position=sunPosition(month,hour,CAIRO.latitude,dayOfMonth); const alt=position.altitude;
       direction.set(Math.sin(position.azimuth)*Math.cos(alt),Math.sin(alt),-Math.cos(position.azimuth)*Math.cos(alt)).normalize();
       light.position.copy(direction).multiplyScalar(180); sun.position.copy(direction).multiplyScalar(170);
-      const daylight=THREE.MathUtils.smoothstep(position.altitude,-.12,.2); light.intensity=3.2*daylight;
-      scene.background.setHSL(.56,.36,.11+daylight*.37); scene.fog.color.copy(scene.background);
+      const daylight=THREE.MathUtils.smoothstep(position.altitude,-.12,.2); light.intensity=3.2*daylight; sun.visible=position.altitude>-.08;
+      moon.position.copy(direction).multiplyScalar(-165);moon.visible=position.altitude<.12;
+      const darkness=1-daylight;moonLight.position.copy(moon.position);moonLight.intensity=.55*darkness;stars.material.opacity=darkness*.9;
+      for(const item of nightLights){if(item.isLight)item.intensity=darkness*1.8;else if(item.material?.emissive)item.material.emissive.setHex(darkness>.2?0x9a5a10:0x100800);}
+      scene.background?.setHSL(.56,.36,.11+daylight*.37); if (scene.fog) scene.fog.color.copy(scene.background);
     }, getDirection:()=>direction, getPosition:()=>position };
 }

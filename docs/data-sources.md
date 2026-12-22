@@ -18,3 +18,12 @@ Open-Meteo states that its data is CC BY 4.0 and requires attribution; its free 
 ## Solar calculation
 
 The deterministic sunlight position is based on solar declination and hour-angle equations. It takes latitude, a representative calendar day, and local solar clock as inputs. It does not correct for equation of time, terrain/horizon, aerosols, cloud conditions, albedo, module temperature, inverter clipping, wiring loss, soiling, degradation, or real obstruction geometry. It therefore supports interaction and concept comparison, not bankable energy yield.
+
+## Reference material for the planning model
+
+- The European Commission Joint Research Centre's [PVGIS API](https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/using-pvgis-5/api-non-interactive-service_en) provides hourly radiation and PV power estimates, and documents the Africa/Asia SARAH radiation database. A future site-calibrated estimate should use its hourly series for the selected coordinates, tilt, aspect, and system losses. PVGIS disallows browser AJAX, so production integration needs a server-side cached request.
+- [Open-Meteo forecast documentation](https://open-meteo.com/en/docs) supports current and hourly cloud, precipitation, wind, temperature, and solar radiation fields. The current integration fetches only current conditions; scenario presets are explicitly synthetic.
+- The [Egyptian Electric Utility and Consumer Protection Regulatory Agency tariff page](https://egyptera.org/en/TarrifApril2026.aspx) lists rates by customer class and usage tier. The UI therefore asks for the user's applicable marginal value instead of assuming a household or commercial rate.
+- NREL's study of [photovoltaic soiling loss](https://www.nrel.gov/docs/fy24osti/87894.pdf) describes dust and dirt as site-dependent losses and discusses cleaning decisions. SunPath's dust accumulation and rain reset are demonstration parameters, not a Cairo-specific measured soiling rate.
+
+The application currently uses an editable-in-code 1,500 kWh/kWp/year baseline and simplified module temperature, cloud, and soiling factors. Those inputs are scenarios, not measurements or outputs from PVGIS. The UI's money result is gross avoided-energy value and simple payback; it excludes financing, maintenance, degradation, export compensation, self-consumption timing, taxes, and tariff changes.
