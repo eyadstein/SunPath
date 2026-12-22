@@ -1,51 +1,183 @@
-# SunPath — Cairo Solar Planning Demo
+# SunPath — Cairo rooftop solar planner
 
-SunPath is a Three.js concept planner for exploring rooftop solar in a simplified central-Cairo scene. It gives a user a spatial overview, a date and sun timeline, a geometric shade demonstration, and adjustable financial scenarios.
+SunPath is a browser-based 3D planning tool for rooftop solar in central Cairo. It rebuilds a real slice of the city from OpenStreetMap data in Three.js, lets you move the sun and weather through a year, inspect any building's roof, place panels on a slot grid, estimate output and payback, compare roofs, and export a dated Markdown report.
 
-## Use it
+## Problem and solution
 
-Run `python server.py` from the project folder and open `http://localhost:8000`. The simulation clock defaults to one simulated day per 120 seconds. Drag to orbit, scroll to zoom, click a rooftop, and use **Add roof layout** to preview panels. The date slider covers a non-leap year; the hour slider sets local solar time. Weather presets are scenarios. “Live estimate” uses current Open-Meteo conditions when the request is available.
+**Problem.** Deciding whether a Cairo roof is worth putting solar on normally means scattered maps, generic yield calculators and hand-made spreadsheets. Roof size, rooftop tanks, neighbouring towers, dust, shading and tariff assumptions are hard to see together, and a single annual number hides where it came from.
 
-## What the model calculates
+**Solution.** SunPath puts those pieces in one scene:
 
-- Solar position from declination and hour-angle equations at 30.0444° N, 31.2357° E.
-- Per-panel instantaneous output from 400 W nameplate power, incidence angle, modeled building/roof-equipment shade, cloud cover, a simple temperature coefficient, and simulated soiling.
-- Rooftop layout bounded by the roof edge and rejected where it intersects modeled rooftop obstacles.
-- Annual scenario energy using a **1,500 kWh/kWp/year baseline** and a 62% illustrative usable-roof factor.
-- Gross annual avoided-energy value when the user enters their applicable EGP/kWh value. Simple payback appears after an installation cost is entered.
+- a real-geography 3D city (1 unit = 1 metre) with an interactive sun, sky, shadows and moon;
+- roof slot grids that respect roof edges and modelled rooftop obstacles;
+- instantaneous panel output from sun angle, incidence, shade, cloud, temperature and soiling;
+- weather presets and live/historical Open-Meteo data, plus a server-side PVGIS yield check with an explicitly labelled fallback;
+- suitability notes, shading checks, cleaning schedule, user-entered finance, rankings, comparison and a downloadable report;
+- a guided tour, camera presets, living-city ambience and a low-quality mode for weaker GPUs.
 
-The annual baseline, usable-area factor, module rating, cloud conversion, temperature coefficient, dust accumulation and rain cleaning are demo assumptions, not Cairo measurements. They are visible in code and documented with the authoritative data sources considered in [docs/data-sources.md](docs/data-sources.md). The app does not yet use PVGIS time series for annual estimates. The JRC PVGIS service is the recommended next step; its API disallows browser AJAX, so a reliable integration needs a server-side cached request.
+Everything is an indicative planning model, not a structural, financial or engineering survey. See [Limitations](#limitations).
 
-Weather presets (clear, cloudy, dusty wind, rain) are synthetic scenarios. The app does not claim to replay observed Cairo weather or forecast a full year. Rain’s cleaning effect is illustrative. The financial panel reports gross value and simple payback only; it excludes financing, maintenance, degradation, export compensation, tariff changes, and self-consumption timing.
+**Who it is for.** Students and reviewers of the CSCI452 project, Cairo building owners or installers doing an early roof sanity check, and anyone comparing rooftop solar potential across downtown landmarks and ordinary blocks. The interface is English-only and desktop-first, with touch and small-screen layouts supported.
 
-## Spatial model
+## Screenshots
 
-The scene is an approximate, low-detail central-Cairo context: Nile corridor, bridge crossings, Cairo Tower, Zamalek/Gezira and Downtown/Tahrir blocks. Roads, buildings, trees and traffic use a local coordinate system with +X east and -Z north. Buildings and placements are illustrative rather than cadastral or survey data. Neighboring model buildings and rooftop tanks are used for ray-based shadow checks. A roof that appears open in this model still needs a real access, structural, obstruction and permitting assessment.
+| City overview, high quality | Close-up facades |
+| --- | --- |
+| ![City overview at high quality](docs/audit/phase8-overview-high.png) | ![Close-up of facade window and balcony batches](docs/audit/phase8-close-facades.png) |
 
-## Sources and stack
+| Low-quality mode | Winter night |
+| --- | --- |
+| ![Low quality mode with reduced detail](docs/audit/phase8-low-quality.png) | ![Winter night sky with moon and street lamps](docs/audit/phase8-night.png) |
 
-Three.js r170 loads from jsDelivr; Open-Meteo supplies optional current weather and requires attribution. PVGIS and NREL research references are listed in [docs/data-sources.md](docs/data-sources.md). No extra package installation is required. The city is procedural and uses instancing for repeated facade windows and trees.
+| Mobile overview | Mobile controls |
+| --- | --- |
+| ![Mobile 390x844 overview](docs/audit/phase8-mobile.png) | ![Mobile controls sheet](docs/audit/phase8-mobile-controls.png) |
+
+| Offline error and labelled fallback | Cold offline slow-load message |
+| --- | --- |
+| ![Post-load offline state with Retry buttons and PVGIS fallback](docs/audit/phase8-offline.png) | ![Cold offline slow-load message naming jsDelivr](docs/audit/phase8-cold-offline.png) |
+
+More captures live in `docs/audit/` (landmarks, weather presets, facades, traffic, tour, report, ranking, slow loading, WebGL error).
+
+## Features
+
+- **Real geography.** Central-Cairo window (30.0385–30.0605 N, 31.213–31.243 E) built from OpenStreetMap: Nile branches and shoreline, roads, bridges, parks, lamps, trees, 79 building footprints as oriented-box approximations, Cairo Tower and landmarks, plus 7 clearly labelled illustrative service buildings.
+- **Sun, sky and time.** Non-leap 365-day calendar; hour, day, month and day-of-month controls; play/pause and time-lapse speed; sun position, day length, sky/light colour transition, shadows, night sky, moon phase and street lamps.
+- **Weather.** Live / forecast / historical Open-Meteo data through the local server with date and range checks, plus Clear, Cloudy, Dusty wind and Rain presets for scene effects and power physics.
+- **Roof planning.** Hover a roof to see its slot grid, click to select, place panels on usable slots or use **Add roof layout**; blocked slots come from modelled rooftop equipment; capacity is capped; selected roof can be cleared.
+- **Solar intelligence.** Potential vs installed system, suitability reasons, geometric shading status, monthly/annual energy with PVGIS or the labelled 1,500 kWh/kWp/year fallback, soiling and cleaning schedule with rain effects.
+- **Finance.** User-entered EGP/kWh tariff, installation cost, price date and source; gross annual value, simple payback and a dated basis note. No built-in tariffs.
+- **Investor tools.** Rooftop suitability ranking (top 8), compare up to 3 buildings, click a ranking row to focus the building, and a Markdown report export for the selected building.
+- **Guided tour and camera.** Five-step tour, five camera presets, overview/tower buttons, orbit/pan/zoom with mouse, touch tap/orbit/pinch.
+- **Living city.** Procedural traffic with timed signals, pedestrians, birds, wind-swayed trees, procedural PBR materials and optional Web Audio ambience (synthesised, off by default).
+- **Quality and performance.** City-wide instanced facades, shared materials/geometries, facade distance LOD, instanced clouds, and a High/Low graphics quality setting. See [docs/performance.md](docs/performance.md).
+- **Resilience.** Loading overlay, 12 s slow-load message naming jsDelivr, WebGL failure message, labelled weather/PVGIS errors with Retry, and post-load offline fallbacks.
+
+## Run locally
+
+Requirements: Python 3 (no third-party packages needed; `certifi` is used if installed) and a modern browser with WebGL 2. An internet connection is needed on a cold load for Three.js (jsDelivr CDN) and Google Fonts; weather and PVGIS also need network access.
+
+```bash
+python server.py
+```
+
+Open <http://localhost:8000>.
+
+`server.py` serves the static files with `Cache-Control: no-store` and proxies two same-origin endpoints so browser AJAX restrictions and upstream calls stay off the client:
+
+- `/api/weather` → Open-Meteo (archive, forecast or current conditions, with validation and in-memory caching)
+- `/api/pvgis` → PVGIS v5.3 `PVcalc` (validated annual/monthly yield, in-memory cache, JSON errors)
 
 ## Controls
 
-- Left drag: rotate · Right drag: pan · Wheel: zoom
-- Click a rooftop: place a panel
-- Hour / Month sliders: move the sun · Pause/Play: stop or resume time
+- **Left drag / one finger:** orbit · **Right drag:** pan · **Wheel / pinch:** zoom
+- **Click / tap a building or roof:** select it and open the inspector; hover a roof for its slot grid
+- **Solar panel:** hour, day, month, day-of-month, play/pause, speed, weather mode, graphics quality, sound toggle and volume
+- **Camera panel:** camera preset, Overview, Cairo Tower, Start tour
+- **Inspector:** suitability, layout, shading, energy basis, soiling/cleaning, finance, Add layout, Clear panels, Add to compare, Export report
+- **Rankings & compare:** top 8 roofs, compare table up to 3 buildings
 
-## Project files
+## Architecture
 
-- `index.html`, `css/style.css` — product interface
-- `js/main.js` — Three.js renderer and frame loop
-- `js/city.js` — spatial model, traffic and roads
-- `js/sun.js` — sun geometry and lighting
-- `js/panels.js` — panel layouts and shade checks
-- `js/ui.js` — date, weather and financial scenario controls
-- `server.py` — local no-cache development server
+Plain JavaScript ES modules and Three.js r170 (via CDN import map). `js/main.js` is the only wiring module: it creates the scene, renderer and controls, constructs every scene module, connects DOM events, runs the frame loop and applies quality/LOD. Other modules either own one part of the scene or are pure helpers.
 
-## Next validation milestone
+| Module | Role |
+| --- | --- |
+| `index.html`, `css/style.css` | Interface markup, loading overlay, styles, responsive/touch layout |
+| `js/main.js` | Scene bootstrap, wiring, frame loop, presets, tour, project-selection focus, sound UI, quality and LOD |
+| `js/cairo-data.js` | Committed OSM extract for the central-Cairo window (roads, bridges, Nile, 79 buildings, parks, trees, lamps, landmarks) |
+| `js/geography.js` | Local projection (1 unit = 1 m, +X east, −Z north), window bounds, polygon area, building descriptions |
+| `js/city.js` | Builds ground, water, roads, bridges, buildings, tower, parks, trees, palms, lamps; shared material/geometry caches; animated water |
+| `js/facades.js` | Facade window/balcony profile per building kind; batches all windows city-wide into instanced meshes |
+| `js/materials.js` | Cached procedural PBR materials and in-code textures |
+| `js/sun.js` | Sun position, day length, lighting/sky colour, moon phase/direction, stars, shadow toggle |
+| `js/calendar.js` | Non-leap month lengths, names, day-of-year conversions |
+| `js/solar.js` | Shared constants, tilted-plane sun incidence, monthly shares, energy summary, cleaning date, roof suitability |
+| `js/panels.js` | Panel geometry, roof slot grid, pointer hover/click placement, shading rays, per-panel power and energy |
+| `js/investor.js` | Pure ranking and comparison calculations |
+| `js/weather.js` | Weather presets, Open-Meteo payload normalisers, summaries and physics inputs |
+| `js/weather-effects.js` | Clouds (instanced), rain, dust, fog and tint effects |
+| `js/traffic.js` | Procedural vehicles, routes and timed traffic signals |
+| `js/people.js` | Procedural pedestrians (walking, waiting, crossing, riding) |
+| `js/ambience.js` | Birds, wind-swayed trees/palms and Web Audio soundscape |
+| `js/quality.js` | Pure LOD and quality policy (`FACADE_LOD_DISTANCE = 2400`, DPR, shadows) |
+| `js/tour.js` | Camera presets and pure guided-tour state |
+| `js/report.js` | Pure Markdown report builder and filename |
+| `js/ui.js` | State, controls, weather/PVGIS loading, inspector, finance, soiling/cleaning, rankings/compare, report download |
+| `server.py` | Static server and `/api/weather`, `/api/pvgis` proxies with validation and caching |
+| `tests/` | Browser HTML unit tests, Python server tests, Playwright HTML test runner |
+| `docs/` | Progress log, data sources, performance, credits, code guide, future features, audit captures |
 
-Replace the annual yield baseline with a cached PVGIS hourly series for each selected tilt/aspect; validate the obstacle model using licensed footprints and heights; add a real roof suitability checklist; and test energy and payback against measured installations and the user’s tariff structure.
+For a module-by-module walkthrough, data flow, common edits and pitfalls, see [docs/code-guide.md](docs/code-guide.md).
 
-## Textures
+## Data sources and attribution
 
-`textures/sand.png` is generated procedurally with a short PowerShell script (random noise on a sand-coloured base). It is our own work, with no external source and no licence restrictions. It is not currently referenced by the redesigned scene.
+- **OpenStreetMap contributors** — map geometry in `js/cairo-data.js`, © OpenStreetMap contributors, ODbL 1.0. The 79 real footprints are stored as oriented-box approximations and heights are approximate; 7 service/demo buildings and all procedural trees, lamps, traffic, people, birds and sound are team-authored simulation. Attribution appears in the UI footer, inspector and exported reports.
+- **Open-Meteo** — weather forecasts, history and current conditions (data CC BY 4.0; free API terms for non-commercial use). Attribution link appears in the controls panel and reports.
+- **PVGIS v5.3 (European Commission JRC)** — annual and monthly PV yield when available; the 1,500 kWh/kWp/year fallback is an admitted assumption, not PVGIS data.
+- **Three.js r170 + OrbitControls** (MIT, jsDelivr CDN); **DM Mono, Manrope, Playfair Display** (SIL OFL 1.1, Google Fonts CDN). All other textures, geometry and audio are generated in code.
+
+Full details, licences and the model boundary notes are in [docs/credits.md](docs/credits.md) and [docs/data-sources.md](docs/data-sources.md).
+
+## Assumptions and limitations
+
+- **Model, not survey.** Buildings are oriented-box approximations of OSM footprints; many heights are estimates from storeys or nearby context. Roof obstacles are a small modelled set (tanks, stair bulkheads, domes etc.), not real rooftop surveys. Verify access, structure, shading, permits and installer quotes on site.
+- **Yield.** Annual output uses a constant kWh/kWp/year factor (PVGIS when the upstream service responds, otherwise the 1,500 fallback) with a clear-sky monthly share curve, not an hourly bankable simulation. PVGIS live upstream was unavailable (maintenance 502) during the final test window; the success path was verified only against a mocked response.
+- **Instantaneous power** is a simplified model (0.4 kWp panels, 18° south tilt, 1.72 × 1.05 m, incidence, cloud, dust, simple temperature factor, soiling/rain). It is not validated against metered installations.
+- **Weather** is snapshot-based for the selected date/hour. Rain cleaning and dust accumulation are illustrative; soiling starts at 2.5% and grows 0.018%/day with a 10% cleaning threshold unless the user resets it.
+- **Finance** reports gross avoided-energy value and simple payback only. No tariffs are built in; taxes, degradation, maintenance, financing, export compensation, time-of-use and self-consumption are excluded.
+- **Calendar and astronomy** use a non-leap 365-day calendar (no 29 Feb) and standard approximated solar/lunar equations; times are local solar time, not Egyptian civil time with DST.
+- **Offline.** Post-load offline keeps the scene running and shows labelled errors/fallbacks with Retry. A **cold** offline load does not work because Three.js and fonts come from CDNs; the loading overlay explains this after 12 seconds. Three.js is not vendored.
+- **Coverage and language.** One central-Cairo window, English only, no persistence/accounts; per-roof panel layouts live in memory and reset on reload. Report export is Markdown, not PDF.
+- **Local storage.** None. All state is in memory for the session.
+
+## Performance
+
+Measured before/after Phase 8 optimisations on an RTX 3050 laptop (Brave headless, 1440×900): overview draw calls went from 1,254 to 1,066, triangles from 197,418 to 57,226 (−71%), materials from 170 to 100, instanced meshes from 195 to 22, heap from ~28.9 MB to ~20.6 MB; close-up low quality drops to 107 calls and 20,307 triangles with shadows and facades off. Load time was slightly slower in the single after-run (reported honestly). Methods, caveats and raw numbers: [docs/performance.md](docs/performance.md), `docs/audit/phase8-perf-before.json`, `docs/audit/phase8-perf-after.json`.
+
+## Tests and CI
+
+```bash
+# Python unit tests (weather/PVGIS parsing, validation, helpers)
+python -m unittest discover -s tests -p "test_*.py"
+
+# Start the server in another terminal first: python server.py
+# Browser unit tests (all 10 HTML files; needs Playwright + Chromium/Brave)
+node tests/run-html-tests.cjs
+```
+
+Test files cover investor ranking/comparison (10 checks), panels (11), solar (7), sun (8), weather (12), visuals (6), calendar (3), living city (7), geography (20) and performance/quality (5). The HTML runner accepts `SUNPATH_URL` (default `http://localhost:8000`) and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+
+GitHub Actions workflow `.github/workflows/ci.yml` runs on push, pull request and manual dispatch: Python 3.12 + Node 20 on `ubuntu-24.04`, installs Playwright 1.52.0 Chromium, runs the Python tests, starts `server.py` with a readiness check and runs `tests/run-html-tests.cjs`.
+
+End-to-end browser checks (controls, mouse/touch, DPR, mobile/landscape layouts, post-load offline, cold offline) were run locally with a temporary Playwright script during Phase 8 (54/54 checks passed) and are not committed.
+
+## Roadmap
+
+Ranked future features (not built) are in [docs/future-features.md](docs/future-features.md): hourly PVGIS series with caching, real licensed roof footprints/heights, installed-based cumulative finance, PDF reports, layout optimiser and shading timeline, offline/PWA packaging with vendored Three.js, installer workflow, Arabic/RTL accessibility, tariff registry, multi-district scaling and forecast-driven cleaning alerts.
+
+## Team
+
+CSCI452 Computer Graphics — Nile University, Fall 2026.
+
+| Member | ID | Main contributions |
+| --- | --- | --- |
+| Omar Walid Khalafallah | 231000554 | Scene setup, render loop, UI and energy HUD |
+| Eyad Ahmed | 231000644 | City builder, module integration |
+| Ahmed Khaled Shalaby | 231000514 | Sun path, lighting and shadows, README |
+| Ahmed Wesam Ghaith | 23100100 | Solar panels, raycasting, project document |
+
+## Licence
+
+**No project licence has been chosen.** The repository currently has no LICENSE file and nothing in this README grants rights to reuse the code. Third-party dependencies, data and fonts remain under their own licences listed in [docs/credits.md](docs/credits.md) (Three.js MIT, fonts SIL OFL 1.1, OpenStreetMap ODbL 1.0, Open-Meteo terms, PVGIS JRC). The team should choose a licence before publishing or distributing the project.
+
+## More documentation
+
+- [docs/code-guide.md](docs/code-guide.md) — module-by-module guide, data flow, common changes, pitfalls
+- [docs/data-sources.md](docs/data-sources.md) — OSM extraction, weather, PVGIS and model boundaries
+- [docs/performance.md](docs/performance.md) — Phase 8 measurements and optimisations
+- [docs/credits.md](docs/credits.md) — third-party code, fonts, data and procedural assets
+- [docs/future-features.md](docs/future-features.md) — ranked ideas not built
+- [docs/PROGRESS.md](docs/PROGRESS.md) — phase-by-phase evidence log
+- [docs/audit-report.md](docs/audit-report.md) — pre-redesign audit that drove the stages
+- [docs/project-description.tex](docs/project-description.tex) — original Phase 1 project description
