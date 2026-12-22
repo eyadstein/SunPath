@@ -42,6 +42,12 @@
         <select id="weather-mode"><option value="live">Live / forecast / historical</option><option value="clear">Clear sky (preset)</option><option value="cloud">Cloudy (preset)</option><option value="dust">Dusty wind (preset)</option><option value="rain">Rain shower (preset)</option></select>
       </label>
       <div class="control-row"><button id="play" class="button-secondary">Pause</button><button id="focus-tower" class="button-secondary">Cairo Tower</button></div>
+      <div class="sound-row">
+        <button id="sound-toggle" class="button-secondary" type="button" aria-pressed="false">Sound: off</button>
+        <label class="sound-volume">Volume <output id="sound-volume-label">30%</output>
+          <input id="sound-volume" type="range" min="0" max="100" step="1" value="30" aria-label="Ambience volume" />
+        </label>
+      </div>
       <div class="weather"><span class="weather-icon" id="weather-icon">◌</span><div><strong id="weather-temp">Loading weather…</strong><small id="weather-meta">Open-Meteo · selected date/time</small></div></div>
       <a class="source-link" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo (CC BY 4.0) ↗</a>
     </aside>

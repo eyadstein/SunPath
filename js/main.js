@@ -5,6 +5,9 @@ import { createSun } from './sun.js';
 import { initPanels } from './panels.js';
 import { initUI, dateParts } from './ui.js';
 import { createWeatherEffects } from './weather-effects.js';
+import { createTraffic } from './traffic.js';
+import { createPeople } from './people.js';
+import { createAmbience, createSoundscape } from './ambience.js';
 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 8, 14000);
 scene.background = new THREE.Color(0x87b8cb);
@@ -38,6 +41,24 @@ const weatherEffects = createWeatherEffects(scene, { center: [center.x, 0, cente
 const ui = initUI();
 const panels = initPanels(scene, camera, renderer, city, ui.select);
 ui.bindPanels(panels);
+const traffic = createTraffic(scene, { routes: city.routes, center });
+const people = createPeople(scene, { routes: city.routes, center });
+const ambience = createAmbience(scene, city);
+const sound = createSoundscape();
+const soundToggle = document.getElementById('sound-toggle');
+const soundVolume = document.getElementById('sound-volume');
+const soundVolumeLabel = document.getElementById('sound-volume-label');
+function renderSound() {
+  const status = sound.status();
+  soundToggle.textContent = status.supported ? (status.enabled ? 'Sound: on' : 'Sound: off') : 'Sound unavailable';
+  soundToggle.setAttribute('aria-pressed', String(status.enabled));
+  soundToggle.disabled = !status.supported;
+  soundToggle.classList.toggle('active', status.enabled);
+  soundVolumeLabel.textContent = `${Math.round(status.volume * 100)}%`;
+}
+soundToggle.onclick = () => { sound.toggle(); renderSound(); };
+soundVolume.oninput = () => { sound.setVolume(+soundVolume.value / 100); renderSound(); };
+renderSound();
 
 function moveTo(target, distance = 300, height = 160) {
   const start = camera.position.clone(), end = target.clone().add(new THREE.Vector3(distance * .72, height, distance));
@@ -64,6 +85,9 @@ function animate() {
   panels.update(sun.getDirection(), weather, ui.state.soiling, advancedHours, calendar);
   ui.setSolar(sun.getPosition(), panels.getTotalPowerKW());
   city.animate.forEach(step => step(dt, weather));
+  traffic.update(dt);
+  people.update(dt);
+  ambience.update(dt, weather.wind);
   controls.update();
   renderer.render(scene, camera);
 }

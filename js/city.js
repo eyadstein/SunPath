@@ -30,31 +30,25 @@ export function createCity(scene) {
   ground.rotation.x = -Math.PI / 2; ground.position.set(center.x, 0, center.z); ground.receiveShadow = true; scene.add(ground);
 
   const water = buildWater(scene, materials);
-  const { bridgeInfo, pavements } = buildRoads(scene, materials);
+  const { bridgeInfo, pavements, groundRoutes } = buildRoads(scene, materials);
   const parks = buildParks(scene, pickables, materials);
   buildBuildings(scene, roofs, obstacles, pickables, materials);
   buildTower(scene, obstacles, pickables, focus);
-  buildTrees(scene, obstacles);
+  const treeMeshes = buildTrees(scene, obstacles);
   const { palms, trunks: palmTrunks, fronds: palmFronds } = buildPalms(scene, obstacles);
   buildLamps(scene, nightLights);
-  const traffic = buildTraffic(scene);
 
   let waterPhase = 0;
   const animate = [dt => {
     waterPhase += dt;
     materials.water.normalMap.offset.set(waterPhase * .018, waterPhase * .011);
-    for (const item of traffic) {
-      item.offset = (item.offset + item.speed * dt) % item.route.length;
-      const p = sampleRoute(item.route, item.offset);
-      item.car.position.set(p.x, ROAD_Y, p.z);
-      item.car.rotation.y = Math.atan2(p.tx, p.tz);
-    }
   }];
 
   return {
     roofs, obstacles, pickables, focus, nightLights, animate,
-    traffic, bridgeInfo, water, parks, materials, urbanGround: ground, waterMaterial: materials.water,
-    pavements, palms, palmMeshes: { trunks: palmTrunks, fronds: palmFronds },
+    bridgeInfo, water, parks, materials, urbanGround: ground, waterMaterial: materials.water,
+    pavements, palms, palmMeshes: { trunks: palmTrunks, fronds: palmFronds }, treeMeshes,
+    routes: groundRoutes,
     geography: { origin: ORIGIN, window: WINDOW, bounds: WINDOW_BOUNDS, center, span, attribution: ATTRIBUTION },
   };
 }
@@ -140,7 +134,7 @@ function buildRoads(scene, materials) {
   const roadMat = materials.asphalt, bridgeMat = materials.bridge;
   const roadPositions = [], roadIndices = [], bridgePositions = [], bridgeIndices = [];
   const pavementPositions = [], pavementIndices = [];
-  const bridgeInfo = [], supportMatrices = [], railPositions = [], dashPositions = [];
+  const bridgeInfo = [], supportMatrices = [], railPositions = [], dashPositions = [], groundRoutes = [];
   let roadBase = 0, bridgeBase = 0, pavementBase = 0;
   const dummy = new THREE.Object3D();
 
@@ -184,6 +178,9 @@ function buildRoads(scene, materials) {
 
     for (const run of runs) {
       const route = makeRoute(run);
+      if (route.length >= 80 && ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'].includes(road.class)) {
+        groundRoutes.push({ route, width: road.width, class: road.class, id: road.id });
+      }
       const ys = run.map(() => ROAD_Y);
       roadBase = appendGeometry(roadPositions, roadIndices, ribbon(run, road.width, ys), roadBase);
       const paveYs = run.map(() => ROAD_Y - .07);
@@ -233,7 +230,7 @@ function buildRoads(scene, materials) {
     pavements.name = 'Pavements'; pavements.receiveShadow = true;
     scene.add(pavements);
   }
-  return { bridgeInfo, pavements };
+  return { bridgeInfo, pavements, groundRoutes };
 }
 
 function worldOffset(x, z, rotDeg, lx, lz) {
@@ -321,6 +318,7 @@ function buildTrees(scene, obstacles) {
   });
   trunks.castShadow = leaves.castShadow = true;
   scene.add(trunks, leaves); obstacles.push(trunks, leaves);
+  return { trunks, leaves, count: trees.length };
 }
 
 function buildPalms(scene, obstacles) {
@@ -381,34 +379,4 @@ function buildLamps(scene, nightLights) {
   scene.add(poles, bulbs); nightLights.push(bulbs);
 }
 
-function buildTraffic(scene) {
-  const paints = [0xd1a14c, 0x687e87, 0xb75c47, 0xe5dfd2, 0x8f9f6b].map(color => mat(color, .5));
-  const routes = [];
-  for (const road of CAIRO_DATA.roads) {
-    if (road.bridge || !['motorway', 'trunk', 'primary', 'secondary'].includes(road.class)) continue;
-    for (const run of road.runs) {
-      const pts = run.map(([lat, lon]) => project(lat, lon));
-      const route = makeRoute(pts);
-      if (route.length >= 160) routes.push({ route, width: road.width });
-    }
-  }
-  routes.sort((a, b) => b.route.length - a.route.length);
-  const chosen = routes.slice(0, 16);
-  const cars = [];
-  const bodyGeo = new THREE.BoxGeometry(1.8, .75, 4.1), cabinGeo = new THREE.BoxGeometry(1.45, .6, 1.7);
-  chosen.forEach(({ route }, ri) => {
-    for (let k = 0; k < 2; k++) {
-      const car = new THREE.Group();
-      const body = new THREE.Mesh(bodyGeo, paints[(ri + k) % paints.length]);
-      const cabin = new THREE.Mesh(cabinGeo, paints[(ri + k + 2) % paints.length]);
-      body.position.y = .55; cabin.position.set(0, 1.15, -.25); car.add(body, cabin);
-      car.traverse(o => { if (o.isMesh) o.castShadow = true; });
-      const offset = (k / 2 + ri * 0.17) * route.length;
-      const start = sampleRoute(route, offset);
-      car.position.set(start.x, ROAD_Y, start.z); car.rotation.y = Math.atan2(start.tx, start.tz);
-      scene.add(car);
-      cars.push({ car, route, offset, speed: 7 + (ri % 4) * 1.1 + k * .4 });
-    }
-  });
-  return cars;
-}
+

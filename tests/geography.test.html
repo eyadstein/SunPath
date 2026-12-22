@@ -14,6 +14,7 @@
     import * as THREE from 'three';
     import { CAIRO_DATA } from '../js/cairo-data.js';
     import { createCity } from '../js/city.js';
+    import { createTraffic } from '../js/traffic.js';
     import { project, unproject, describeBuilding, ATTRIBUTION, WINDOW, ORIGIN } from '../js/geography.js';
 
     const out = [];
@@ -383,14 +384,17 @@
     test('traffic stays on the scene roads', () => {
       const scene = new THREE.Scene();
       const city = createCity(scene);
-      assert(city.traffic.length >= 10, `only ${city.traffic.length} traffic cars`);
+      const traffic = createTraffic(scene, { routes: city.routes });
+      assert(traffic.vehicles.length >= 10, `only ${traffic.vehicles.length} traffic vehicles`);
+      assert(traffic.signals.length >= 4, `only ${traffic.signals.length} traffic signals`);
       assert(city.animate.length >= 1, 'no animation callbacks');
       city.animate[0](0.016, { cloud: 0, wind: 0, rain: 0, temperature: 25 });
-      for (const car of city.traffic) {
-        assert(Number.isFinite(car.car.position.x) && Number.isFinite(car.car.position.z), 'traffic position is not finite');
-        assert(car.car.position.x >= xzBounds.xMin - 5 && car.car.position.x <= xzBounds.xMax + 5, 'traffic left the window');
-        assert(car.car.position.z >= xzBounds.zMin - 5 && car.car.position.z <= xzBounds.zMax + 5, 'traffic left the window');
-        assert(car.car.position.y >= 0, 'traffic car is below ground');
+      traffic.update(0.016);
+      for (const item of traffic.vehicles) {
+        assert(Number.isFinite(item.car.position.x) && Number.isFinite(item.car.position.z), 'traffic position is not finite');
+        assert(item.car.position.x >= xzBounds.xMin - 5 && item.car.position.x <= xzBounds.xMax + 5, 'traffic left the window');
+        assert(item.car.position.z >= xzBounds.zMin - 5 && item.car.position.z <= xzBounds.zMax + 5, 'traffic left the window');
+        assert(item.car.position.y >= 0, 'traffic car is below ground');
       }
     });
 

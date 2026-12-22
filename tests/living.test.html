@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>living Cairo checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { makeRoute, signalState, signalTiming, VEHICLE_TYPES, createTraffic } from '../js/traffic.js';
+    import { createPeople, PEOPLE_TYPES } from '../js/people.js';
+    import { createAmbience, createSoundscape } from '../js/ambience.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+    const route = makeRoute([{ x: 0, z: 0 }, { x: 0, z: 250 }, { x: 0, z: 500 }]);
+    const routeData = [{ route, width: 12 }];
+
+    test('traffic has cars, taxis, vans, buses, bikes and scooters with drivers and lanes', () => {
+      const scene = new THREE.Scene();
+      const traffic = createTraffic(scene, { routes: routeData, vehiclesPerRoute: 6 });
+      assert(traffic.vehicles.length === 6, `expected 6 vehicles, got ${traffic.vehicles.length}`);
+      const types = new Set(traffic.vehicles.map(v => v.type));
+      for (const type of VEHICLE_TYPES) assert(types.has(type), `missing vehicle type ${type}`);
+      for (const v of traffic.vehicles) {
+        assert(Number.isFinite(v.car.position.x) && Number.isFinite(v.car.position.z), `${v.type} position not finite`);
+        assert(v.laneOffset > 0 && v.laneOffset <= 6, `${v.type} has invalid lane offset ${v.laneOffset}`);
+        assert(v.car.userData.driver, `${v.type} has no driver/rider`);
+        assert(v.car.parent === scene, `${v.type} not added to scene`);
+      }
+    });
+
+    test('traffic signals cycle green, yellow and red', () => {
+      const timing = signalTiming();
+      const signal = { ...timing, phase: 0 };
+      assert(signalState(signal, 0) === 'green', 'start should be green');
+      assert(signalState(signal, timing.green + .5) === 'yellow', 'after green should be yellow');
+      assert(signalState(signal, timing.green + timing.yellow + .5) === 'red', 'after yellow should be red');
+      assert(signalState(signal, timing.cycle + 1) === 'green', 'cycle should repeat');
+      const offsetSignal = { ...timing, phase: timing.green + timing.yellow };
+      assert(signalState(offsetSignal, 1) === 'red', 'phase offset should shift state');
+    });
+
+    test('vehicles stop at a red signal and proceed on green', () => {
+      const scene = new THREE.Scene();
+      const traffic = createTraffic(scene, { routes: routeData, vehiclesPerRoute: 2 });
+      assert(traffic.signals.length === 1, `expected one signal, got ${traffic.signals.length}`);
+      const sig = traffic.signals[0];
+      const redTime = sig.green + sig.yellow + 1 - sig.phase;
+      const greenTime = 1 - sig.phase;
+      assert(signalState(sig, redTime) === 'red' && signalState(sig, greenTime) === 'green', 'test times should be red/green');
+      const v = traffic.vehicles[0];
+      v.offset = sig.stopLine - 25;
+      for (let i = 0; i < 100; i++) traffic.update(.1, redTime);
+      assert(sig.state === 'red', `signal lens state should be red, got ${sig.state}`);
+      assert(v.offset <= sig.stopLine + 1e-6, `vehicle crossed the red stop line: ${v.offset} > ${sig.stopLine}`);
+      assert(v.offset > sig.stopLine - 3, `vehicle did not approach the stop line: ${v.offset}`);
+      const held = v.offset;
+      for (let i = 0; i < 20; i++) traffic.update(.1, redTime);
+      assert(Math.abs(v.offset - held) < 1e-6, 'stopped vehicle should stay at the line while red');
+      for (let i = 0; i < 60; i++) traffic.update(.1, greenTime);
+      assert(sig.state === 'green', 'signal should be green');
+      assert(v.offset > sig.stopLine + 5, `vehicle did not proceed on green: ${v.offset}`);
+    });
+
+    test('traffic stays on the road lane and matches heading', () => {
+      const scene = new THREE.Scene();
+      const traffic = createTraffic(scene, { routes: routeData, vehiclesPerRoute: 4 });
+      for (let i = 0; i < 10; i++) traffic.update(.2, i * .2);
+      for (const v of traffic.vehicles) {
+        // Synthetic road is the z axis at x = 0; lane offset puts vehicles beside it.
+        assert(Math.abs(v.car.position.x) <= 6 && v.car.position.z >= -2 && v.car.position.z <= 502, `${v.type} left the road corridor`);
+        assert(v.car.position.y > 0, `${v.type} sank below the road`);
+      }
+    });
+
+    test('people include walking, waiting, crossing and riding with varied colours', () => {
+      const scene = new THREE.Scene();
+      const people = createPeople(scene, { routes: routeData, count: 32 });
+      assert(people.people.length === 32, `expected 32 people, got ${people.people.length}`);
+      const types = new Set(people.people.map(p => p.type));
+      for (const type of PEOPLE_TYPES) assert(types.has(type), `missing person type ${type}`);
+      const shirts = new Set(people.people.map(p => p.group.userData.shirt));
+      assert(shirts.size >= 4, `expected varied clothing colours, got ${shirts.size}`);
+      for (const p of people.people) {
+        assert(Number.isFinite(p.group.position.x) && Number.isFinite(p.group.position.z), `${p.type} position not finite`);
+        assert(p.group.position.y >= 0, `${p.type} sank below ground`);
+        assert(p.group.parent === scene, `${p.type} not added to scene`);
+      }
+      const before = people.people.map(p => ({ x: p.group.position.x, z: p.group.position.z }));
+      people.update(1.5);
+      people.people.forEach((p, i) => {
+        const moved = Math.hypot(p.group.position.x - before[i].x, p.group.position.z - before[i].z);
+        if (p.type === 'waiting') assert(moved < 1e-6, 'waiting person should stay in place');
+        else assert(moved > 0.1, `${p.type} did not move`);
+        if (p.type === 'crossing') assert(Math.abs(p.group.position.x - before[i].x) > 0.05, 'crossing person should move across the road');
+      });
+    });
+
+    test('ambience animates birds and tree foliage in wind', () => {
+      const scene = new THREE.Scene();
+      const treeGeo = new THREE.SphereGeometry(1), treeMat = new THREE.MeshStandardMaterial();
+      const treeLeaves = new THREE.InstancedMesh(treeGeo, treeMat, 3);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < 3; i++) { dummy.position.set(i * 10, 3, 0); dummy.updateMatrix(); treeLeaves.setMatrixAt(i, dummy.matrix); }
+      const frondGeo = new THREE.ConeGeometry(.3, 2, 4), frondMat = new THREE.MeshStandardMaterial();
+      const palmFronds = new THREE.InstancedMesh(frondGeo, frondMat, 2);
+      for (let i = 0; i < 2; i++) { dummy.position.set(0, 5, i * 10); dummy.updateMatrix(); palmFronds.setMatrixAt(i, dummy.matrix); }
+      const city = {
+        treeMeshes: { leaves: treeLeaves, trunks: null, count: 3 },
+        palmMeshes: { fronds: palmFronds, trunks: null },
+        geography: { center: new THREE.Vector3(), span: { width: 600, depth: 500 } },
+      };
+      const ambience = createAmbience(scene, city, { birdCount: 10 });
+      assert(ambience.birds.length === 10, `expected 10 birds, got ${ambience.birds.length}`);
+      const treeBefore = Array.from(treeLeaves.instanceMatrix.array);
+      const frondVersion = palmFronds.instanceMatrix.version;
+      const birdBefore = ambience.birds.map(b => b.group.position.clone());
+      const wingBefore = ambience.birds.map(b => b.wings[0].rotation.z);
+      ambience.update(.5, 8);
+      const treeAfter = treeLeaves.instanceMatrix.array;
+      let changed = false;
+      for (let i = 0; i < treeBefore.length; i++) if (Math.abs(treeBefore[i] - treeAfter[i]) > 1e-6) { changed = true; break; }
+      assert(changed, 'tree foliage matrices should change in wind');
+      let birdsMoved = false, wingsFlapped = false;
+      ambience.birds.forEach((b, i) => {
+        if (b.group.position.distanceTo(birdBefore[i]) > .001) birdsMoved = true;
+        if (Math.abs(b.wings[0].rotation.z - wingBefore[i]) > .001) wingsFlapped = true;
+      });
+      assert(birdsMoved, 'birds should move');
+      assert(wingsFlapped, 'bird wings should flap');
+      assert(palmFronds.instanceMatrix.version > frondVersion, 'palm frond matrices should update');
+    });
+
+    test('soundscape handles enable, mute and volume changes safely', () => {
+      const calls = [];
+      const sound = createSoundscape({ audioFactory: () => ({
+        setVolume: v => calls.push(['volume', v]),
+        setEnabled: on => calls.push(['enabled', on]),
+      }) });
+      assert(sound.status().enabled === false, 'sound should start off');
+      sound.setVolume(.65);
+      assert(Math.abs(sound.status().volume - .65) < 1e-9, 'volume should update');
+      sound.setVolume(5);
+      assert(sound.status().volume === 1, 'volume should clamp to 1');
+      sound.toggle();
+      assert(sound.status().enabled === true, 'toggle should enable sound');
+      assert(calls.some(c => c[0] === 'enabled' && c[1] === true), 'enable should reach audio engine');
+      sound.setVolume(0);
+      assert(calls.some(c => c[0] === 'volume' && c[1] === 0), 'zero volume should reach audio engine (mute)');
+      sound.toggle();
+      assert(sound.status().enabled === false, 'second toggle should mute sound');
+      assert(calls.some(c => c[0] === 'enabled' && c[1] === false), 'disable should reach audio engine');
+      const unsupported = createSoundscape({ audioFactory: () => null });
+      unsupported.toggle();
+      assert(unsupported.status().supported === false && unsupported.status().enabled === false, 'unsupported audio should stay off');
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>

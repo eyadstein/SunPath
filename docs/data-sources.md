@@ -22,6 +22,10 @@ Phase 5 adds no external image, font, model or texture files. All PBR textures (
 
 The calendar is a non-leap 365-day year; the **day/month selector is illustrative and does not model leap years**. Seasonal day length uses the same solar declination approximation as the sun position (`daylightHours`), so it is geometric daylight at the top of the atmosphere without refraction or horizon terrain. Moon phase uses a mean 29.530588853-day synodic month anchored to the 6 Jan 2000 new moon, and moon direction is an approximation (the moon lags the sun by its phase along the solar path); it is not an ephemeris and does not model lunar declination, parallax or local horizon. Stars are a decorative random point field (generated on load, not aligned to real sidereal time).
 
+## Traffic, people and ambience (procedural simulation)
+
+Phase 6 traffic, pedestrians, birds, tree sway and sound are **illustrative procedural simulation**, not measured or surveyed Cairo activity. Vehicles follow ground road centre-lines from the OSM-derived road geometry (`js/city.js` routes) with a fixed right-side lane offset; lanes are not OSM lane tags and there is no car-following, collision avoidance, turning model, or bridge/ramp routing. Traffic signals are placed at the midpoint of each simulated route with alternating two-group green/yellow/red cycles (9/2/11 s); they are **not placed at mapped OSM intersections and are not timed from Cairo's real signal network**. Pedestrians walk, wait, cross and cycle along the same procedural roads and pavements with no pedestrian-signal phasing or collision model. Birds are decorative circling flocks; tree/palm sway reacts only to the current weather wind value. Optional ambience sound is synthesised in the browser with the Web Audio API (no samples or external files) and starts off until the user enables it.
+
 ## Weather
 
 Weather is fetched through the local `server.py` proxy (`/api/weather`) so the browser keeps one same-origin request shape and upstream failures can be reported clearly. The proxy calls Open-Meteo at 30.0444, 31.2357:
