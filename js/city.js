@@ -100,10 +100,10 @@ function buildBuildings(scene, roofs, obstacles, pickables) {
     roof.position.set(data.x, data.h + .23, data.z); roof.castShadow = roof.receiveShadow = true;
     tag(roof, info); info.roof = roof; scene.add(roof); roofs.push(roof); pickables.push(roof);
     if (data.kind === 'mosque') {
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(4.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x79a18f, .48)); dome.position.set(data.x, data.h + .45, data.z); dome.castShadow = true; tag(dome, info); scene.add(dome); pickables.push(dome);
-      const minaret = new THREE.Mesh(new THREE.CylinderGeometry(.8, 1.1, 11, 8), mat(0xd8c79e)); minaret.position.set(data.x + data.w * .38, data.h + 5.5, data.z - data.d * .35); minaret.castShadow = true; tag(minaret, info); scene.add(minaret); pickables.push(minaret);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(4.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x79a18f, .48)); dome.position.set(data.x, data.h + .45, data.z); dome.castShadow = true; tag(dome, info); scene.add(dome); pickables.push(dome); obstacles.push(dome);
+      const minaret = new THREE.Mesh(new THREE.CylinderGeometry(.8, 1.1, 11, 8), mat(0xd8c79e)); minaret.position.set(data.x + data.w * .38, data.h + 5.5, data.z - data.d * .35); minaret.castShadow = true; tag(minaret, info); scene.add(minaret); pickables.push(minaret); obstacles.push(minaret);
     }
-    if (['water', 'power'].includes(data.kind)) for (let i = 0; i < 3; i++) { const unit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 2.5), mat(detailColor)); unit.position.set(data.x - 4 + i * 4, data.h + 1.2, data.z + data.d * .26); tag(unit, info); scene.add(unit); pickables.push(unit); }
+    if (['water', 'power'].includes(data.kind)) for (let i = 0; i < 3; i++) { const unit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 2.5), mat(detailColor)); unit.position.set(data.x - 4 + i * 4, data.h + 1.2, data.z + data.d * .26); tag(unit, info); scene.add(unit); pickables.push(unit); obstacles.push(unit); }
     if (data.kind === 'fire') { const sign = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.4, .18), mat(0xc74735)); sign.position.set(data.x, data.h - 2.1, data.z + data.d / 2 + .2); tag(sign, info); scene.add(sign); pickables.push(sign); }
   });
 }

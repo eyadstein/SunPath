@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>panels.js checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { createCity } from '../js/city.js';
+    import { initPanels, PANEL_PEAK_KW } from '../js/panels.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+
+    function makeCanvas() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 800; canvas.height = 600;
+      canvas.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:600px;opacity:0;pointer-events:none';
+      document.body.appendChild(canvas);
+      return canvas;
+    }
+
+    function panelMeshes(scene) {
+      const found = [];
+      scene.traverse(o => {
+        const p = o.geometry?.parameters;
+        if (o.isMesh && p?.width === 1.72 && p?.depth === 1.05) found.push(o);
+      });
+      return found;
+    }
+
+    function countFor(scene, roof) {
+      const c = roof.getWorldPosition(new THREE.Vector3());
+      const { width, depth } = roof.geometry.parameters;
+      return panelMeshes(scene).filter(m =>
+        Math.abs(m.position.x - c.x) <= width / 2 + 1 &&
+        Math.abs(m.position.z - c.z) <= depth / 2 + 1
+      ).length;
+    }
+
+    function simpleCity(count = 1) {
+      const scene = new THREE.Scene();
+      const city = { roofs: [], obstacles: [], pickables: [], focus: { tower: new THREE.Vector3() }, nightLights: [], animate: [] };
+      const infos = [];
+      for (let i = 0; i < count; i++) {
+        const x = i * 40;
+        const info = { name: `Test Roof ${i}`, x, z: 0, w: 18, d: 18, h: 10, kind: 'office', area: 324, usable: 201, roof: null };
+        const body = new THREE.Mesh(new THREE.BoxGeometry(18, 10, 18), new THREE.MeshBasicMaterial());
+        body.position.set(x, 5, 0); body.userData.building = info; scene.add(body);
+        city.obstacles.push(body); city.pickables.push(body);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(18, .45, 18), new THREE.MeshBasicMaterial());
+        roof.position.set(x, 10.23, 0); roof.userData.building = info; info.roof = roof;
+        scene.add(roof); city.roofs.push(roof); city.pickables.push(roof);
+        infos.push(info);
+      }
+      scene.updateMatrixWorld(true);
+      return { scene, city, infos };
+    }
+
+    function setupPanels(scene, city, camera = new THREE.PerspectiveCamera(45, 800 / 600, .1, 1000)) {
+      const canvas = makeCanvas();
+      const panels = initPanels(scene, camera, { domElement: canvas }, city, () => {});
+      return { panels, canvas, camera };
+    }
+
+    function screenPoint(camera, canvas, world) {
+      const p = world.clone().project(camera);
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (-p.y + 1) / 2 * r.height };
+    }
+
+    function clickAt(canvas, point) {
+      const opts = { bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId: 1 };
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { ...opts, buttons: 1 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0 }));
+      canvas.dispatchEvent(new MouseEvent('click', opts));
+    }
+
+    function dragAt(canvas, point, distance = 20) {
+      const opts = { bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId: 1 };
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { ...opts, buttons: 1 }));
+      const end = { ...opts, clientX: point.x + distance, clientY: point.y + distance / 2 };
+      canvas.dispatchEvent(new PointerEvent('pointermove', { ...end, buttons: 1 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { ...end, buttons: 0 }));
+      canvas.dispatchEvent(new MouseEvent('click', end));
+    }
+
+    // B1: clear only the selected building.
+    test('B1 clear only selected building', () => {
+      const { scene, city, infos } = simpleCity(2);
+      const { panels } = setupPanels(scene, city);
+      panels.selectBuilding(infos[0]); panels.addLayout();
+      panels.selectBuilding(infos[1]); panels.addLayout();
+      assert(countFor(scene, infos[0].roof) > 0 && countFor(scene, infos[1].roof) > 0, 'setup failed to add two layouts');
+      panels.selectBuilding(infos[0]); panels.clear();
+      assert(countFor(scene, infos[0].roof) === 0, 'clear did not remove the selected roof');
+      assert(countFor(scene, infos[1].roof) > 0, 'clear removed another building\'s panels');
+    });
+
+    // B2: visible panel normal and power normal both face south (+Z).
+    test('B2 visible tilt matches south-facing power normal', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const { panels } = setupPanels(scene, city);
+      panels.selectBuilding(infos[0]); panels.addLayout();
+      const mesh = panelMeshes(scene)[0];
+      assert(mesh, 'no panel created');
+      const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(mesh.quaternion).normalize();
+      assert(normal.z > 0.25, `panel normal points north (z=${normal.z.toFixed(3)})`);
+      assert(near(normal.y, Math.cos(18 * Math.PI / 180), 1e-5), 'panel tilt angle is not 18 degrees');
+      const sunDir = new THREE.Vector3(0, 0.9933635004, 0.1150171990);
+      panels.update(sunDir, { cloud: 0, wind: 2, temperature: 27 }, 0.025);
+      const incidence = Math.max(0, sunDir.dot(normal));
+      const mt = 27 + 25 - Math.min(2 * .12, 8);
+      const tf = Math.max(.72, 1 - .004 * (mt - 25));
+      const expected = panelMeshes(scene).length * PANEL_PEAK_KW * incidence * .975 * tf;
+      const actual = panels.getTotalPowerKW();
+      assert(near(actual, expected, 1e-6), `power uses a different normal: expected ${expected.toFixed(6)}, got ${actual.toFixed(6)}`);
+    });
+
+    // B3: the lowest panel point sits on or above the roof top.
+    test('B3 panels sit on top of the roof', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const { panels } = setupPanels(scene, city);
+      panels.selectBuilding(infos[0]); panels.addLayout();
+      const mesh = panelMeshes(scene)[0];
+      assert(mesh, 'no panel created');
+      const roofTop = infos[0].roof.position.y + infos[0].roof.geometry.parameters.height / 2;
+      const box = new THREE.Box3().setFromObject(mesh);
+      assert(box.min.y >= roofTop - 1e-6, `panel is embedded: minY ${box.min.y.toFixed(3)} < roof top ${roofTop.toFixed(3)}`);
+    });
+
+    // B4: no panel intersects the mosque dome/minaret or water/power roof units.
+    test('B4 layout avoids dome, minaret and roof units', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const { panels } = setupPanels(scene, city);
+      const details = [];
+      scene.traverse(o => {
+        if (!o.isMesh) return;
+        const p = o.geometry?.parameters || {};
+        const b = o.userData.building;
+        if (!b?.name) return;
+        if (o.geometry?.type === 'SphereGeometry' && Math.abs((p.radius ?? 0) - 4.4) < .01) details.push({ label: 'dome', b, o });
+        if (o.geometry?.type === 'CylinderGeometry' && p.radiusTop === .8 && p.radiusBottom === 1.1) details.push({ label: 'minaret', b, o });
+        if (o.geometry?.type === 'BoxGeometry' && p.width === 2.2 && p.height === 2.2 && p.depth === 2.5) details.push({ label: 'roof unit', b, o });
+      });
+      assert(details.length > 0, 'no roof details found in city');
+      const clashes = [];
+      for (const name of [...new Set(details.map(d => d.b.name))]) {
+        const info = details.find(d => d.b.name === name).b;
+        panels.selectBuilding(info); panels.clear(); panels.addLayout();
+        scene.updateMatrixWorld(true);
+        const boxes = panelMeshes(scene).map(m => new THREE.Box3().setFromObject(m));
+        for (const d of details.filter(d => d.b.name === name)) {
+          const db = new THREE.Box3().setFromObject(d.o);
+          const n = boxes.filter(b => b.intersectsBox(db)).length;
+          if (n) clashes.push(`${name}: ${n} panels overlap ${d.label}`);
+        }
+      }
+      assert(clashes.length === 0, clashes.join('; '));
+    });
+
+    // B5: installed kWp never exceeds the roof's stated potential.
+    test('B5 installed capacity stays within potential', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const { panels } = setupPanels(scene, city);
+      const over = [];
+      const seen = new Set();
+      for (const info of city.pickables.map(o => o.userData.building).filter(b => b?.roof)) {
+        if (seen.has(info.name)) continue;
+        seen.add(info.name);
+        panels.selectBuilding(info); panels.clear(); panels.addLayout();
+        const kwp = countFor(scene, info.roof) * PANEL_PEAK_KW;
+        const potential = info.usable * .18;
+        if (kwp > potential + 1e-6) over.push(`${info.name}: ${kwp.toFixed(1)} > ${potential.toFixed(1)} kWp`);
+      }
+      assert(over.length === 0, over.join('; '));
+    });
+
+    // B6: clicking the same roof point twice does not stack panels.
+    test('B6 repeated clicks do not stack panels', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const camera = new THREE.PerspectiveCamera(45, 800 / 600, .1, 1000);
+      const { panels, canvas } = setupPanels(scene, city, camera);
+      const p = infos[0].roof.getWorldPosition(new THREE.Vector3());
+      camera.position.set(p.x, p.y + 25, p.z + 18); camera.lookAt(p); camera.updateMatrixWorld();
+      const pt = screenPoint(camera, canvas, p);
+      clickAt(canvas, pt);
+      assert(panels.getStats(infos[0]).count === 1, `first click placed ${panels.getStats(infos[0]).count} panels`);
+      clickAt(canvas, pt);
+      assert(panels.getStats(infos[0]).count === 1, `repeated click stacked ${panels.getStats(infos[0]).count} panels`);
+    });
+
+    // B7: dragging the camera on a roof does not place a panel.
+    test('B7 dragging does not place a panel', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const camera = new THREE.PerspectiveCamera(45, 800 / 600, .1, 1000);
+      const { panels, canvas } = setupPanels(scene, city, camera);
+      const p = infos[0].roof.getWorldPosition(new THREE.Vector3());
+      camera.position.set(p.x, p.y + 25, p.z + 18); camera.lookAt(p); camera.updateMatrixWorld();
+      dragAt(canvas, screenPoint(camera, canvas, p), 20);
+      assert(panels.getStats(infos[0]).count === 0, `drag placed ${panels.getStats(infos[0]).count} panels`);
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>
