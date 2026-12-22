@@ -1,33 +1,26 @@
-// sun.js – Task 4 (Shalaby): real sun path for Cairo + lighting.
 import * as THREE from 'three';
-
-export const CAIRO_LATITUDE = 30.04; // degrees north
-
-/**
- * Sun altitude and azimuth (radians) for a month (1–12) and local solar hour (0–24).
- * TODO (Task 4): implement with the declination + hour-angle formulas.
- */
-export function sunPosition(month, hour, latitude = CAIRO_LATITUDE) {
-  return { altitude: Math.PI / 4, azimuth: 0 };
+export const CAIRO = { latitude: 30.0444, longitude: 31.2357 };
+const RAD = Math.PI / 180;
+/** Deterministic local-solar-clock geometry; it is not a replacement for a site survey. */
+export function sunPosition(month, hour, latitude = CAIRO.latitude) {
+  const day = [15,46,74,105,135,162,198,228,258,288,318,344][month - 1];
+  const declination = 23.44 * RAD * Math.sin((360 * RAD / 365) * (day - 81));
+  const phi = latitude * RAD, hourAngle = (hour - 12) * 15 * RAD;
+  const altitude = Math.asin(Math.sin(phi)*Math.sin(declination) + Math.cos(phi)*Math.cos(declination)*Math.cos(hourAngle));
+  const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle)*Math.sin(phi) - Math.tan(declination)*Math.cos(phi));
+  return { altitude, azimuth };
 }
-
-/**
- * Adds the sun sphere, DirectionalLight (with shadows) and a fill light.
- * @returns {{ update(month:number, hour:number):void, getDirection():THREE.Vector3 }}
- */
 export function createSun(scene) {
-  const direction = new THREE.Vector3(0, 1, 0); // unit vector from ground toward the sun
-
-  // TODO (Task 4): DirectionalLight with castShadow + a shadow camera covering the city
-  // TODO (Task 4): HemisphereLight or AmbientLight for sky fill
-  // TODO (Task 4): glowing sun sphere (MeshBasicMaterial)
-
-  return {
-    update(month, hour) {
-      // TODO (Task 4): sunPosition() -> direction -> move light + sphere, tint the sky
-    },
-    getDirection() {
-      return direction;
-    },
-  };
+  const direction = new THREE.Vector3(), light = new THREE.DirectionalLight(0xffe0a5, 3.2);
+  light.castShadow = true; light.shadow.mapSize.set(2048,2048);
+  Object.assign(light.shadow.camera, { left:-115, right:115, top:115, bottom:-115, near:1, far:310 });
+  scene.add(light, new THREE.HemisphereLight(0x8dc4d9,0x332317,1.1));
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(2.5,20,20),new THREE.MeshBasicMaterial({color:0xfff1bf})); scene.add(sun);
+  let position = sunPosition(6,12);
+  return { update(month,hour) { position=sunPosition(month,hour); const alt=Math.max(position.altitude,-.12);
+      direction.set(Math.sin(position.azimuth)*Math.cos(alt),Math.sin(alt),-Math.cos(position.azimuth)*Math.cos(alt)).normalize();
+      light.position.copy(direction).multiplyScalar(180); sun.position.copy(direction).multiplyScalar(170);
+      const daylight=THREE.MathUtils.smoothstep(position.altitude,-.12,.2); light.intensity=3.2*daylight;
+      scene.background.setHSL(.56,.36,.11+daylight*.37); scene.fog.color.copy(scene.background);
+    }, getDirection:()=>direction, getPosition:()=>position };
 }

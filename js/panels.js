@@ -1,25 +1,11 @@
-// panels.js – Task 5 (Wessam): placing solar panels and checking shade with raycasting.
 import * as THREE from 'three';
-
-export const PANEL_PEAK_KW = 0.4; // one panel's output in full, perpendicular sun
-
-/**
- * Click a roof -> place a panel. Each frame, cast a ray from every panel toward the sun:
- * hit an obstacle = shaded (red), no hit = sunlit (green).
- * @param {{ roofs: THREE.Mesh[], obstacles: THREE.Object3D[] }} city  from createCity()
- * @returns {{ update(sunDir:THREE.Vector3):void, getTotalPowerKW():number }}
- */
-export function initPanels(scene, camera, renderer, city) {
-  const panels = [];
-
-  // TODO (Task 5): pointer click -> Raycaster from camera -> intersect city.roofs -> add panel mesh
-
-  return {
-    update(sunDir) {
-      // TODO (Task 5): per panel, Raycaster(panelPos, sunDir) against city.obstacles; set color + power
-    },
-    getTotalPowerKW() {
-      return 0; // TODO (Task 5): sum of unshaded panels' output
-    },
-  };
+export const PANEL_PEAK_KW = .4;
+export function initPanels(scene,camera,renderer,city,onSelect) {
+  const panels=[], raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2(), geometry=new THREE.BoxGeometry(1.72,.08,1.05);
+  const sunny=new THREE.MeshStandardMaterial({color:0x16465d,metalness:.65,roughness:.24,emissive:0x071a24}), shaded=new THREE.MeshStandardMaterial({color:0x6c2422,metalness:.35,roughness:.55}); let selected=null,totalPower=0;
+  function select(roof){selected=roof;onSelect?.(roof.userData.building)}
+  function addPanel(point,roof){const b=roof.geometry.parameters,local=roof.worldToLocal(point.clone());if(Math.abs(local.x)>b.width/2-1.1||Math.abs(local.z)>b.depth/2-.85)return;const mesh=new THREE.Mesh(geometry,sunny.clone());mesh.position.set(point.x,roof.position.y+.2,point.z);mesh.rotation.x=-18*Math.PI/180;mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);panels.push({mesh,roof,power:0})}
+  renderer.domElement.addEventListener('click',event=>{if(event.button!==0||event.target!==renderer.domElement)return;pointer.x=event.clientX/innerWidth*2-1;pointer.y=-(event.clientY/innerHeight)*2+1;raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects(city.roofs,false)[0];if(hit){select(hit.object);addPanel(hit.point,hit.object)}});
+  function addLayout(){if(!selected)return;const {width,depth}=selected.geometry.parameters;for(let x=-width/2+1.25;x<width/2-1.1;x+=2.05)for(let z=-depth/2+1;z<depth/2-.8;z+=1.35){const p=selected.localToWorld(new THREE.Vector3(x,.2,z));if(!panels.some(({mesh})=>mesh.position.distanceTo(p)<.6))addPanel(p,selected)}}
+  return { update(sunDir){totalPower=0;if(sunDir.y<=0)return;panels.forEach(panel=>{const origin=panel.mesh.position.clone().add(new THREE.Vector3(0,.35,0));raycaster.set(origin,sunDir,.1,250);const occluded=raycaster.intersectObjects(city.obstacles,true).some(hit=>hit.object!==panel.roof&&!hit.object.userData.ignoreSolar);const incidence=Math.max(0,sunDir.dot(new THREE.Vector3(0,Math.cos(18*Math.PI/180),Math.sin(18*Math.PI/180))));panel.power=occluded?0:PANEL_PEAK_KW*incidence;panel.mesh.material=occluded?shaded:sunny;totalPower+=panel.power})},getTotalPowerKW:()=>totalPower,addLayout,clear:()=>{panels.forEach(({mesh})=>scene.remove(mesh));panels.length=0},selectRoof:select };
 }

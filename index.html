@@ -1,30 +1,50 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SunPath – Rooftop Solar Simulator</title>
+  <meta name="theme-color" content="#0a1720" />
+  <title>SunPath | Cairo Solar Intelligence</title>
   <link rel="stylesheet" href="css/style.css" />
-  <!-- Three.js loaded from a CDN through an import map: no npm install needed -->
   <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-      }
-    }
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }}
   </script>
 </head>
 <body>
-  <!-- HUD and controls (owned by js/ui.js, Task 6) -->
-  <div id="hud">
-    <h1>SunPath</h1>
-    <label>Hour <span id="hour-label"></span> <input id="hour" type="range" min="5" max="19" step="0.1" value="12" /></label>
-    <label>Month <span id="month-label"></span> <input id="month" type="range" min="1" max="12" step="1" value="6" /></label>
-    <button id="play">Pause</button>
-    <p>Power: <span id="power">0.00</span> kW</p>
-    <p>Energy today: <span id="energy">0.00</span> kWh</p>
-  </div>
+  <main id="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">◐</span><div><strong>SunPath</strong><small>Cairo solar intelligence</small></div></div>
+      <div class="location"><span class="pulse"></span> Central Cairo · 30.0444° N, 31.2357° E</div>
+      <button class="icon-button" id="reset-view" title="Return to city overview">⌂ <span>Overview</span></button>
+    </header>
+    <section id="intro-card" class="glass intro-card">
+      <p class="eyebrow">CENTRAL CAIRO · DIGITAL TWIN DEMO</p>
+      <h1>Find the roofs that<br><em>earn their sunlight.</em></h1>
+      <p>Explore a geographically arranged model of Gezira, the Nile, Qasr El Nil and downtown. Select a roof to model a preliminary solar layout.</p>
+      <div class="legend"><span><i class="dot gold"></i> Solar-ready roof</span><span><i class="dot blue"></i> Nile corridor</span></div>
+    </section>
+    <aside id="controls" class="glass control-panel" aria-label="Solar controls">
+      <div class="panel-title"><span>Solar conditions</span><span id="sun-status" class="status">DAYLIGHT</span></div>
+      <label>Local solar time <output id="hour-label"></output><input id="hour" type="range" min="5" max="19" step="0.1" value="12" /></label>
+      <label>Season <output id="month-label"></output><input id="month" type="range" min="1" max="12" step="1" value="6" /></label>
+      <div class="control-row"><button id="play" class="button-secondary">Pause</button><button id="focus-tower" class="button-secondary">Cairo Tower</button></div>
+      <div class="weather"><span class="weather-icon" id="weather-icon">☀</span><div><strong id="weather-temp">Clear-sky model</strong><small id="weather-meta">Live weather loading…</small></div></div>
+      <a class="source-link" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo ↗</a>
+    </aside>
+    <aside id="inspector" class="glass inspector hidden" aria-live="polite">
+      <button id="close-inspector" class="close" aria-label="Close building inspection">×</button>
+      <p class="eyebrow">ROOFTOP ASSESSMENT</p><h2 id="building-name">Building</h2><p id="building-area" class="muted"></p>
+      <div class="metrics"><div><span>Usable area</span><strong id="usable-area">—</strong></div><div><span>Potential size</span><strong id="system-size">—</strong></div></div>
+      <div class="energy-highlight"><span>Annual estimate</span><strong id="annual-energy">—</strong><small>Preliminary clear-sky estimate</small></div>
+      <div class="metrics"><div><span>Sun altitude</span><strong id="sun-altitude">—</strong></div><div><span>Current output</span><strong id="power">0.00 kW</strong></div></div>
+      <p id="energy-note" class="disclaimer">Select a clear part of the highlighted roof to place a 400 W panel. Output includes the current geometric shade check.</p>
+      <div class="inspector-actions"><button id="add-layout" class="button-primary">Add roof layout</button><button id="clear-panels" class="button-secondary">Clear panels</button></div>
+    </aside>
+    <footer class="bottom-bar"><span id="scene-note">Drag to orbit · scroll to zoom · click a highlighted roof</span><span>Illustrative planning model · not a survey or production guarantee</span></footer>
+  </main>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
