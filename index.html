@@ -42,13 +42,27 @@
     <aside id="inspector" class="glass inspector hidden" aria-live="polite">
       <button id="close-inspector" class="close" aria-label="Close building inspection">×</button>
       <p class="eyebrow">BUILDING SOLAR ASSESSMENT</p><h2 id="building-name">Building</h2><p id="building-area" class="muted"></p>
-      <div class="metrics"><div><span>Usable area</span><strong id="usable-area">—</strong></div><div><span>Potential size</span><strong id="system-size">—</strong></div></div>
+      <div class="metrics"><div><span>Roof area</span><strong id="roof-area">—</strong></div><div><span>Usable area</span><strong id="usable-area">—</strong></div></div>
+      <div class="metrics"><div><span>Potential size</span><strong id="system-size">—</strong></div><div><span>Layout capacity</span><strong id="layout-capacity">—</strong></div></div>
+      <div class="inspector-block"><span>Rooftop suitability</span><p id="roof-status">—</p></div>
+      <div class="inspector-block"><span>Panel count &amp; layout</span><p id="layout-status">—</p></div>
+      <div class="inspector-block"><span>Neighbor shading</span><p id="shade-status">—</p></div>
       <div class="metrics"><div><span>Installed panels</span><strong id="installed-count">0 panels · 0.0 kWp</strong></div><div><span>Output / STC rating</span><strong id="installed-output">0.00 kW · 0%</strong></div></div>
       <div class="efficiency-line"><span>Module conversion efficiency at STC</span><strong id="panel-efficiency">22.1%</strong></div>
+      <div class="inspector-block"><span>Efficiency since installation</span><p id="efficiency-since">No panels installed yet.</p></div>
       <div class="energy-highlight"><span id="annual-label">Annual scenario estimate</span><strong id="annual-energy">—</strong><small id="peak-time">Peak solar window: around local solar noon</small></div>
+      <div class="metrics"><div><span>Daily energy</span><strong id="daily-energy">—</strong></div><div><span>Monthly energy</span><strong id="monthly-energy">—</strong></div></div>
+      <p id="energy-source" class="disclaimer">PVGIS loading… provisional fallback is not PVGIS data.</p>
       <div class="metrics"><div><span>Current output</span><strong id="power">0.00 kW</strong></div><div><span>Soiling loss</span><strong id="soiling">0%</strong></div></div>
-      <div class="finance-inputs"><label>Electricity value (EGP/kWh)<input id="tariff" type="number" min="0" step="0.01" placeholder="Enter tariff"></label><label>Installed cost (EGP)<input id="install-cost" type="number" min="0" step="1000" placeholder="Enter cost"></label></div>
-      <p id="savings" class="savings">Savings estimate: enter a project cost to estimate simple payback.</p>
+      <div class="inspector-block"><span>Soiling, rain &amp; cleaning</span><p id="cleaning-status">—</p></div>
+      <div class="finance-inputs">
+        <label>Electricity value (EGP/kWh)<input id="tariff" type="number" min="0" step="0.01" placeholder="Enter tariff"></label>
+        <label>Installed cost (EGP)<input id="install-cost" type="number" min="0" step="1000" placeholder="Enter cost"></label>
+        <label>Value date (optional)<input id="price-date" type="date"></label>
+        <label>Source / bill reference (optional)<input id="price-source" type="text" placeholder="e.g. bill or quote"></label>
+      </div>
+      <p id="finance-basis" class="disclaimer">Finance basis: no tariff or price is built in; enter dated values from your own bill or quote.</p>
+      <p id="savings" class="savings">Savings estimate: enter your own tariff and project cost to estimate simple payback.</p>
       <p id="energy-note" class="disclaimer">Indicative simulation. Roof obstacles and neighboring modeled buildings cast geometric shadows. Weather modes are scenarios.</p>
       <div class="inspector-actions"><button id="add-layout" class="button-primary">Add roof layout</button><button id="clear-panels" class="button-secondary">Clear panels</button></div>
     </aside>

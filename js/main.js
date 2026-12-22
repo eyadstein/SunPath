@@ -57,11 +57,11 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), .1);
-  ui.tick(dt);
+  const advancedHours = ui.tick(dt);
   const date = dateParts(ui.state.dayOfYear), weather = ui.getWeather();
   sun.update(date.month, ui.state.hour, date.day, weather);
   weatherEffects.update(weather, dt);
-  panels.update(sun.getDirection(), weather, ui.state.soiling);
+  panels.update(sun.getDirection(), weather, ui.state.soiling, advancedHours, ui.getCalendar());
   ui.setSolar(sun.getPosition(), panels.getTotalPowerKW());
   city.animate.forEach(step => step(dt, weather));
   controls.update();

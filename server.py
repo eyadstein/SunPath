@@ -11,6 +11,8 @@ import math
 import ssl
 import threading
 
+PVGIS_URL = "https://re.jrc.ec.europa.eu/api/v5_3/PVcalc"
+PVGIS_SOURCE = "PVGIS v5.3 (European Commission JRC)"
 WEATHER_CACHE = {}
 CACHE_LOCK = threading.Lock()
 
@@ -37,6 +39,9 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/weather":
             self.handle_weather(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/pvgis":
+            self.handle_pvgis(parse_qs(parsed.query))
             return
         super().do_GET()
 
@@ -69,6 +74,95 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
             self.send_json(code, {"ok": False, "error": message.split(":")[0], "message": message})
         except (URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
             self.send_json(502, {"ok": False, "error": "upstream_unavailable", "message": f"Weather service unavailable: {error}"})
+
+    def handle_pvgis(self, query):
+        try:
+            params = parse_pvgis_query(query)
+        except ValueError as error:
+            message = str(error)
+            self.send_json(400, {"ok": False, "error": message.split(":")[0], "message": message})
+            return
+        key = ("pvgis",) + tuple(params[name] for name in ("lat", "lon", "angle", "aspect", "loss", "peakpower"))
+        cached = cache_get(key)
+        if cached is not None:
+            self.send_json(200, cached)
+            return
+        try:
+            payload = fetch_pvgis(params)
+            payload["fetchedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            cache_set(key, payload, 86400)
+            self.send_json(200, payload)
+        except (URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as error:
+            self.send_json(502, {
+                "ok": False, "error": "pvgis_unavailable",
+                "message": f"PVGIS unavailable or returned an unexpected response: {error}",
+            })
+
+
+def parse_pvgis_query(query):
+    limits = {
+        "lat": (-90, 90, 30.0444), "lon": (-180, 180, 31.2357),
+        "angle": (0, 90, 18), "aspect": (-180, 180, 0),
+        "loss": (0, 100, 14), "peakpower": (0.000001, 1000000, 1),
+    }
+    params = {}
+    for name, (low, high, default) in limits.items():
+        raw = query.get(name, [str(default)])[0]
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"invalid_{name}: expected a number")
+        if not math.isfinite(value) or not (low <= value <= high):
+            raise ValueError(f"invalid_{name}: must be between {low} and {high}")
+        params[name] = value
+    return params
+
+
+def normalize_pvgis(data, params):
+    if not isinstance(data, dict):
+        raise ValueError("invalid_response: PVGIS returned no JSON object")
+    outputs = data.get("outputs") if isinstance(data.get("outputs"), dict) else {}
+    totals = outputs.get("totals") if isinstance(outputs.get("totals"), dict) else {}
+    fixed = totals.get("fixed") if isinstance(totals.get("fixed"), dict) else {}
+    e_y = number(fixed.get("E_y"))
+    peakpower = number(params.get("peakpower")) or 1.0
+    if e_y is None or e_y <= 0 or peakpower <= 0:
+        raise ValueError("invalid_response: missing PVGIS annual yield")
+    monthly_block = outputs.get("monthly")
+    monthly = monthly_block.get("fixed") if isinstance(monthly_block, dict) else None
+    if not isinstance(monthly, list) or len(monthly) != 12:
+        raise ValueError("invalid_response: missing PVGIS monthly yield")
+    e_m = []
+    for row in monthly:
+        value = number(row.get("E_m")) if isinstance(row, dict) else None
+        if value is None or value < 0:
+            raise ValueError("invalid_response: invalid PVGIS monthly yield")
+        e_m.append(value)
+    total_month = sum(e_m)
+    monthly_shares = [v / total_month for v in e_m] if total_month > 0 else [1 / 12] * 12
+    return {
+        "ok": True,
+        "source": PVGIS_SOURCE,
+        "location": {"lat": params.get("lat", 30.0444), "lon": params.get("lon", 31.2357)},
+        "params": params,
+        "yieldKwhPerKwp": round(e_y / peakpower, 2),
+        "annualKwhForPeakPower": e_y,
+        "monthlyKwhPerKwp": [round(v / peakpower, 3) for v in e_m],
+        "monthlyShares": monthly_shares,
+    }
+
+
+def fetch_pvgis(params):
+    query = urlencode({
+        "lat": params["lat"], "lon": params["lon"], "peakpower": params["peakpower"],
+        "loss": params["loss"], "angle": params["angle"], "aspect": params["aspect"],
+        "outputformat": "json", "mountingplace": "free",
+    })
+    try:
+        data = fetch_json(f"{PVGIS_URL}?{query}", timeout=25)
+    except json.JSONDecodeError:
+        raise URLError("PVGIS returned HTML instead of JSON (service temporarily unavailable)")
+    return normalize_pvgis(data, params)
 
 
 def cairo_today():

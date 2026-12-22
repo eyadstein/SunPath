@@ -228,6 +228,70 @@
       assert(!grid.visible, 'slot grid stayed visible after pointer leave');
     });
 
+    // Phase 4: roof inspection reports blocked slots with reasons.
+    test('Phase 4 roof info reports blockers and usable slots', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const { panels } = setupPanels(scene, city);
+      const info = infos[0];
+      const unit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 2.5), new THREE.MeshBasicMaterial());
+      unit.position.set(info.x, 10.45 + 1.1, 0); unit.userData.building = info;
+      scene.add(unit); city.obstacles.push(unit); scene.updateMatrixWorld(true);
+      const grid = panels.getRoofInfo(info);
+      assert(grid.total > 0, `expected slots, got ${grid.total}`);
+      assert(grid.blocked > 0, 'roof unit did not block any slot');
+      assert(grid.usable === grid.total - grid.blocked, 'usable slots must be total minus blocked');
+      assert((grid.blockers['roof unit'] || 0) > 0, `expected roof unit blocker label, got ${JSON.stringify(grid.blockers)}`);
+      const park = panels.getRoofInfo({ type: 'park', kind: 'park', roof: null });
+      assert(park.total === 0 && park.usable === 0 && park.blocked === 0, 'park should have no slots');
+    });
+
+    // Phase 4: neighbor shading is measured across roof slots for the current sun.
+    test('Phase 4 neighbor shading follows sun direction', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const { panels } = setupPanels(scene, city);
+      const info = infos[0];
+      const neighbor = new THREE.Mesh(new THREE.BoxGeometry(30, 30, 10), new THREE.MeshBasicMaterial());
+      neighbor.position.set(info.x, 15, 16); neighbor.userData.building = { name: 'Neighbor', kind: 'office' };
+      scene.add(neighbor); city.obstacles.push(neighbor); scene.updateMatrixWorld(true);
+      const southSun = new THREE.Vector3(0, .6, .8).normalize();
+      panels.selectBuilding(info); panels.addLayout();
+      panels.update(southSun, { cloud: 0, wind: 2, temperature: 27 }, 0);
+      const shady = panels.getRoofInfo(info).shadeFraction;
+      assert(shady > .8, `tall southern neighbor should shade roof, got ${shady}`);
+      assert(shady <= 1 && shady >= 0, 'shade fraction out of range');
+      const northSun = new THREE.Vector3(0, .6, -.8).normalize();
+      panels.update(northSun, { cloud: 0, wind: 2, temperature: 27 }, 0);
+      const clear = panels.getRoofInfo(info).shadeFraction;
+      assert(clear < .2, `sun from north should clear southern neighbor, got ${clear}`);
+    });
+
+    // Phase 4: energy and runtime accumulate only when simulated hours advance.
+    test('Phase 4 energy accumulates since installation', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const { panels } = setupPanels(scene, city);
+      const info = infos[0];
+      panels.selectBuilding(info); panels.addLayout();
+      const sunDir = new THREE.Vector3(0, 1, 0);
+      const weather = { cloud: 0, wind: 2, temperature: 27 };
+      panels.update(sunDir, weather, .025);
+      let stats = panels.getStats(info);
+      assert(stats.energyKwh === 0 && stats.simHours === 0, 'no time should mean no energy yet');
+      assert(stats.installedOn === null, 'calendar date should be unset before first dated update');
+      panels.update(sunDir, weather, .025, 2, { label: '2026-12-22' });
+      stats = panels.getStats(info);
+      assert(stats.simHours === 2, `expected 2 simulated hours, got ${stats.simHours}`);
+      assert(stats.installedOn === '2026-12-22', `installedOn should date from first update, got ${stats.installedOn}`);
+      assert(near(stats.energyKwh, stats.power * 2, 1e-6), `energy ${stats.energyKwh} should equal power × hours ${stats.power * 2}`);
+      assert(stats.referenceKwh > stats.energyKwh, 'soiling and temperature make actual energy lower than the clear-sky geometric reference');
+      const refBefore = stats.referenceKwh;
+      panels.update(sunDir, weather, .025, 1, { label: '2026-12-23' });
+      stats = panels.getStats(info);
+      assert(stats.simHours === 3, 'simulated hours should accumulate');
+      assert(stats.installedOn === '2026-12-22', 'installedOn should keep the first date');
+      assert(stats.energyKwh > 0, 'energy should stay accumulated');
+      assert(stats.referenceKwh > refBefore, 'reference energy should accumulate');
+    });
+
     const failed = out.filter(line => line.startsWith('FAIL'));
     document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
   </script>

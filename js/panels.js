@@ -23,13 +23,42 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
   const gridMaterial = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: .85, depthWrite: false });
   const grids = new Map();
   let selected = null, totalPower = 0, down = null, shownGrid = null;
+  let lastShadeAt = -Infinity, lastShadeBuilding = null, lastShadeDir = null;
 
   function statsFor(building) {
     const rows = panels.filter(p => p.building === building);
-    return { count: rows.length, kwp: rows.length * PANEL_PEAK_KW, power: rows.reduce((sum, p) => sum + p.power, 0), efficiency: PANEL_EFFICIENCY * 100 };
+    const kwp = rows.length * PANEL_PEAK_KW;
+    const energyKwh = rows.reduce((sum, p) => sum + p.energyKwh, 0);
+    const referenceKwh = rows.reduce((sum, p) => sum + p.referenceKwh, 0);
+    const kwpHours = rows.reduce((sum, p) => sum + PANEL_PEAK_KW * p.simHours, 0);
+    const simHours = rows.length ? rows.reduce((sum, p) => sum + p.simHours, 0) / rows.length : 0;
+    const installedOn = rows.map(p => p.installedOn).filter(Boolean).sort()[0] || null;
+    const grid = building?.roof && grids.get(building.roof);
+    return {
+      count: rows.length, kwp, power: rows.reduce((sum, p) => sum + p.power, 0),
+      efficiency: PANEL_EFFICIENCY * 100, energyKwh, referenceKwh, kwpHours, simHours, installedOn,
+      shadeFraction: typeof grid?.shadeFraction === 'number' ? grid.shadeFraction : null,
+      shadeBelowHorizon: !!grid?.shadeBelowHorizon,
+    };
   }
-  function select(building) { selected = building; onSelect?.(building, statsFor(building)); }
+  function select(building) {
+    selected = building;
+    lastShadeAt = -Infinity;
+    onSelect?.(building, statsFor(building));
+  }
   function maxPanels(building) { return Math.floor((building.usable || 0) * POTENTIAL_KWP_PER_M2 / PANEL_PEAK_KW + 1e-9); }
+
+  function blockerLabel(obstacle) {
+    const p = obstacle.geometry?.parameters || {};
+    const building = obstacle.userData.building;
+    if (obstacle.userData.name === 'Cairo Tower' || building?.kind === 'tower') return 'Cairo Tower';
+    if (obstacle.isInstancedMesh) return 'tree';
+    if (obstacle.geometry?.type === 'SphereGeometry' && Math.abs((p.radius ?? 0) - 4.4) < .01) return 'mosque dome';
+    if (obstacle.geometry?.type === 'CylinderGeometry' && p.radiusTop === .8 && p.radiusBottom === 1.1) return 'minaret';
+    if (obstacle.geometry?.type === 'BoxGeometry' && p.width === 2.2 && p.height === 2.2 && p.depth === 2.5) return 'roof unit';
+    if (building) return 'neighboring structure';
+    return 'obstacle';
+  }
 
   // Roof slot grid: every roof gets a centred grid of panel positions. Slots
   // blocked by rooftop obstacles are left out of the hover outline.
@@ -40,8 +69,8 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
     const x0 = -((cols - 1) * SLOT_W) / 2, z0 = -((rows - 1) * SLOT_D) / 2;
     const roofTop = roof.position.y + roof.geometry.parameters.height / 2;
     const blockers = city.obstacles
-      .map(o => new THREE.Box3().setFromObject(o))
-      .filter(b => b.max.y > roofTop && b.min.y < roofTop + 1.2);
+      .map(o => ({ label: blockerLabel(o), box: new THREE.Box3().setFromObject(o) }))
+      .filter(b => b.box.max.y > roofTop && b.box.min.y < roofTop + 1.2);
     const points = [], slots = [];
     roof.updateMatrixWorld(true);
     const toWorld = (x, y, z) => roof.localToWorld(new THREE.Vector3(x, y, z));
@@ -55,8 +84,9 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
       const worldCorners = corners(x, z);
       const cell = new THREE.Box3().setFromPoints(worldCorners);
       cell.min.y = roofTop; cell.max.y = roofTop + 1.2;
-      const blocked = blockers.some(box => box.intersectsBox(cell));
-      slots.push({ x, z, blocked, panel: null });
+      const hit = blockers.find(b => b.box.intersectsBox(cell));
+      const blocked = !!hit;
+      slots.push({ x, z, blocked, reason: hit?.label || null, panel: null });
       if (!blocked) {
         const [a, b, d, e] = worldCorners;
         points.push(a, b, b, d, d, e, e, a);
@@ -67,11 +97,51 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
     lines.visible = false;
     lines.userData.slotGrid = true;
     scene.add(lines);
-    return { roof, cols, rows, x0, z0, slots, lines };
+    return { roof, cols, rows, x0, z0, slots, lines, shadeFraction: null, shadeBelowHorizon: false };
   }
   function getGrid(roof) {
     if (!grids.has(roof)) grids.set(roof, createGrid(roof));
     return grids.get(roof);
+  }
+  function getRoofInfo(building) {
+    if (!building?.roof) return { total: 0, blocked: 0, usable: 0, capacity: 0, blockers: {}, cols: 0, rows: 0, shadeFraction: null, shadeBelowHorizon: false };
+    const grid = getGrid(building.roof);
+    const blockers = {};
+    let blocked = 0;
+    for (const slot of grid.slots) {
+      if (!slot.blocked) continue;
+      blocked++;
+      blockers[slot.reason || 'obstacle'] = (blockers[slot.reason || 'obstacle'] || 0) + 1;
+    }
+    const total = grid.slots.length, usable = total - blocked;
+    return {
+      total, blocked, usable, capacity: Math.min(usable, maxPanels(building)), blockers,
+      cols: grid.cols, rows: grid.rows,
+      shadeFraction: typeof grid.shadeFraction === 'number' ? grid.shadeFraction : null,
+      shadeBelowHorizon: !!grid.shadeBelowHorizon,
+    };
+  }
+
+  // Fraction of usable roof slots in the shadow of modeled obstacles at the current sun.
+  function computeShade(building, sunDir) {
+    if (!building?.roof) return;
+    const grid = getGrid(building.roof);
+    const open = grid.slots.filter(s => !s.blocked);
+    if (!open.length) { grid.shadeFraction = 0; grid.shadeBelowHorizon = sunDir.y <= 0; return; }
+    const stride = Math.max(1, Math.ceil(open.length / 24));
+    const roofTop = grid.roof.position.y + grid.roof.geometry.parameters.height / 2;
+    let occludedCount = 0, samples = 0;
+    grid.roof.updateMatrixWorld(true);
+    for (let i = 0; i < open.length; i += stride) {
+      const slot = open[i];
+      const world = grid.roof.localToWorld(new THREE.Vector3(slot.x, 0, slot.z));
+      raycaster.set(new THREE.Vector3(world.x, roofTop + PANEL_CENTER_LIFT, world.z), sunDir);
+      raycaster.far = 400;
+      if (sunDir.y <= 0 || raycaster.intersectObjects(city.obstacles, true).length > 0) occludedCount++;
+      samples++;
+    }
+    grid.shadeBelowHorizon = sunDir.y <= 0;
+    grid.shadeFraction = samples ? occludedCount / samples : 0;
   }
   function showGrid(grid) {
     if (shownGrid === grid) return;
@@ -118,7 +188,7 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
     const panelBox = new THREE.Box3().setFromObject(mesh);
     if (city.obstacles.some(obstacle => panelBox.intersectsBox(new THREE.Box3().setFromObject(obstacle)))) return false;
     scene.add(mesh);
-    const row = { mesh, roof, building, slot, power: 0 };
+    const row = { mesh, roof, building, slot, power: 0, energyKwh: 0, referenceKwh: 0, simHours: 0, installedOn: null };
     slot.panel = row;
     panels.push(row);
     return true;
@@ -175,11 +245,13 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
   }
 
   return {
-    update(sunDir, weather = { cloud: 0, wind: 0, rain: 0, temperature: 25 }, soiling = 0) {
+    update(sunDir, weather = { cloud: 0, wind: 0, rain: 0, temperature: 25 }, soiling = 0, dtHours = 0, calendar = null) {
       totalPower = 0;
+      const hours = Math.max(0, dtHours || 0);
       panels.forEach(panel => {
         const origin = panel.mesh.position.clone().add(new THREE.Vector3(0, .35, 0));
         raycaster.set(origin, sunDir, .1, 400);
+        raycaster.far = 400;
         const occluded = sunDir.y <= 0 || raycaster.intersectObjects(city.obstacles, true).length > 0;
         const incidence = Math.max(0, sunDir.dot(PANEL_NORMAL));
         const moduleTemperature = weather.temperature + 25 - Math.min(weather.wind * .12, 8);
@@ -187,12 +259,29 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
         const dustFactor = 1 - (weather.dust || 0);
         panel.power = occluded ? 0 : PANEL_PEAK_KW * incidence * Math.max(0, 1 - weather.cloud / 100) * (1 - soiling) * dustFactor * temperatureFactor;
         panel.mesh.material = occluded ? shaded : sunny;
+        if (calendar?.label && !panel.installedOn) panel.installedOn = calendar.label;
+        if (hours > 0) {
+          panel.energyKwh += panel.power * hours;
+          panel.referenceKwh += PANEL_PEAK_KW * Math.max(0, sunDir.dot(PANEL_NORMAL)) * hours;
+          panel.simHours += hours;
+        }
         totalPower += panel.power;
       });
-      if (selected) onSelect?.(selected, statsFor(selected), true);
+      if (selected) {
+        const now = performance.now();
+        const sunMoved = !lastShadeDir || sunDir.dot(lastShadeDir) < .9999;
+        if (selected !== lastShadeBuilding || sunMoved || now - lastShadeAt > 200) {
+          computeShade(selected, sunDir);
+          lastShadeBuilding = selected;
+          lastShadeAt = now;
+          lastShadeDir = sunDir.clone();
+        }
+        onSelect?.(selected, statsFor(selected), true);
+      }
     },
     getTotalPowerKW: () => totalPower,
     getStats: statsFor,
+    getRoofInfo,
     addLayout,
     clear,
     selectBuilding: select,

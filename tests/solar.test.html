@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>solar.js checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import {
+      BASE_YIELD_KWH_PER_KWP, CLEANING_THRESHOLD, SOILING_RATE_PER_DAY, TILT_DEG,
+      solarDirection, monthlySolarShares, peakSolarHour, energySummary,
+      nextCleaningDate, roofSuitability, formatHour, monthName, months, monthStarts,
+    } from '../js/solar.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+
+    test('solar direction points up and south at June noon', () => {
+      const d = solarDirection(6, 12, 15);
+      assert(d.y > .99, `expected high sun, y=${d.y}`);
+      assert(d.z > 0, `expected sun to the south (+Z), z=${d.z}`);
+      assert(near(Math.hypot(d.x, d.y, d.z), 1, 1e-9), 'direction should be unit length');
+    });
+
+    test('monthly solar shares sum to one and favour summer', () => {
+      const shares = monthlySolarShares();
+      assert(shares.length === 12, 'expected 12 months');
+      assert(near(shares.reduce((a, b) => a + b, 0), 1, 1e-9), 'shares should sum to 1');
+      assert(shares.every(s => s > 0), 'every month should have some sun');
+      assert(shares[5] > shares[11], 'June share should exceed December share');
+    });
+
+    test('peak solar hour is around local solar noon', () => {
+      for (const month of [1, 6, 12]) {
+        const hour = peakSolarHour(month);
+        assert(hour >= 11.5 && hour <= 12.5, `month ${month} peak ${hour}`);
+      }
+    });
+
+    test('energy summary scales with kWp and monthly share', () => {
+      const shares = monthlySolarShares();
+      const e = energySummary(10, 1720, 0, shares);
+      assert(near(e.annualKwh, 17200), 'annual kWh');
+      assert(near(e.dailyKwh, 17200 / 365), 'daily kWh');
+      assert(near(e.monthlyKwh, 17200 * shares[0]), 'monthly kWh');
+      assert(near(e.monthShare, shares[0]), 'month share');
+      const fallback = energySummary(2);
+      assert(near(fallback.annualKwh, 2 * BASE_YIELD_KWH_PER_KWP), 'default yield');
+      assert(energySummary(-5, 1500).annualKwh === 0, 'negative kWp should clamp to 0');
+    });
+
+    test('next cleaning date uses threshold and decay rate', () => {
+      const exact = nextCleaningDate('2026-01-01', CLEANING_THRESHOLD);
+      assert(exact.days === 0 && exact.date === '2026-01-01', 'already dirty should clean today');
+      const result = nextCleaningDate('2026-01-01', 0, SOILING_RATE_PER_DAY);
+      const expectedDays = Math.ceil(CLEANING_THRESHOLD / SOILING_RATE_PER_DAY);
+      assert(result.days === expectedDays, `expected ${expectedDays} days, got ${result.days}`);
+      assert(result.date === new Date(Date.UTC(2026, 0, 1 + expectedDays)).toISOString().slice(0, 10), 'date math');
+      assert(nextCleaningDate('2026-01-01', 0, 0) === null, 'zero rate cannot reach threshold');
+      assert(nextCleaningDate('not-a-date', 0) === null, 'invalid date returns null');
+    });
+
+    test('roof suitability rejects non-roofs and explains blockers', () => {
+      const park = roofSuitability({ type: 'park', kind: 'park', roof: null });
+      assert(!park.suitable && park.reasons.some(r => /Park/.test(r)), 'park reason');
+      const tower = roofSuitability({ type: 'landmark', kind: 'tower', roof: null });
+      assert(!tower.suitable && tower.reasons.some(r => /Tower/.test(r)), 'tower reason');
+      const partial = roofSuitability(
+        { type: 'office', kind: 'office', roof: {}, approximate: true, height: 20 },
+        { total: 10, blocked: 2, blockers: { 'roof unit': 2 } },
+      );
+      assert(partial.suitable && partial.reasons.some(r => /2 of 10/.test(r)), 'blocked slot reason');
+      assert(partial.reasons.some(r => /OBB approximation/.test(r)), 'approximation caveat');
+      const blocked = roofSuitability(
+        { type: 'office', kind: 'office', roof: {}, height: 20 },
+        { total: 4, blocked: 4, blockers: { 'mosque dome': 4 } },
+      );
+      assert(!blocked.suitable && blocked.reasons.some(r => /All panel slots/.test(r)), 'all blocked is unsuitable');
+      const tiny = roofSuitability(
+        { type: 'office', kind: 'office', roof: {}, height: 20 },
+        { total: 0, blocked: 0, blockers: {} },
+      );
+      assert(!tiny.suitable && tiny.reasons.some(r => /too small/.test(r)), 'tiny roof is unsuitable');
+      const mosque = roofSuitability(
+        { type: 'mosque', kind: 'mosque', roof: {}, approximate: true, height: 15 },
+        { total: 12, blocked: 1, blockers: { 'mosque dome': 1 } },
+      );
+      assert(mosque.suitable && mosque.reasons.some(r => /Mosque/.test(r)), 'mosque caveat');
+    });
+
+    test('helpers and constants stay aligned', () => {
+      assert(formatHour(12.5) === '12:30', 'formatHour');
+      assert(formatHour(0) === '00:00', 'formatHour midnight');
+      assert(monthName(1) === 'Jan' && monthName(12) === 'Dec', 'monthName');
+      assert(months.length === 12 && months.reduce((a, b) => a + b, 0) === 365, 'month lengths');
+      assert(monthStarts.length === 12 && monthStarts[11] === 334, 'month starts');
+      assert(TILT_DEG === 18, 'tilt');
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>

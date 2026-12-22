@@ -1,6 +1,11 @@
 import { daylightHours } from './sun.js';
-import { POTENTIAL_KWP_PER_M2 } from './panels.js';
+import { POTENTIAL_KWP_PER_M2, PANEL_PEAK_KW } from './panels.js';
 import { describeBuilding } from './geography.js';
+import {
+  BASE_YIELD_KWH_PER_KWP, CLEANING_THRESHOLD, SOILING_RATE_PER_DAY, TILT_DEG,
+  monthlySolarShares, peakSolarHour, energySummary, nextCleaningDate, roofSuitability,
+  formatHour, monthName,
+} from './solar.js';
 import {
   PRESETS, presetWeather, loadingWeather, unavailableWeather, weatherFromDay, weatherFromLive,
   weatherSummary, weatherForPhysics, cairoNow, dateStringForDay, selectedTimeLabel,
@@ -25,13 +30,15 @@ export function initUI() {
   const initialNow = cairoNow();
   const initialParts = dateParts(+day.value);
   const initialLabel = selectedTimeLabel(initialParts.month, initialParts.day, 12, initialNow.year);
+  const fallbackShares = monthlySolarShares();
   const state = {
     dayOfYear: +day.value, hour: 12, playing: true, daysPerSecond: 1 / 120,
     weatherMode: 'live',
     weather: loadingWeather('Loading Open-Meteo data for selected date', initialLabel),
     soiling: .025,
+    pvgis: { status: 'loading', data: null, error: null },
   };
-  let selected = null, lastRainDay = -10;
+  let selected = null, lastRainDay = -10, panelApi = null, roofInfo = null;
   const dayCache = new Map();
   let liveCache = null, weatherToken = 0, weatherTimer = null, weatherKey = '', lastTickWeather = {};
 
@@ -47,6 +54,47 @@ export function initUI() {
     return Math.abs(state.hour - currentHour) <= .75;
   }
 
+  function currentYield() {
+    if (state.pvgis.status === 'ok' && state.pvgis.data) {
+      const d = state.pvgis.data;
+      const shares = Array.isArray(d.monthlyShares) && d.monthlyShares.length === 12 ? d.monthlyShares : fallbackShares;
+      return { value: d.yieldKwhPerKwp, shares, sourceShort: 'PVGIS' };
+    }
+    return { value: BASE_YIELD_KWH_PER_KWP, shares: fallbackShares, sourceShort: 'fallback, not PVGIS' };
+  }
+  function updateEnergySource() {
+    const el = $('energy-source');
+    if (state.pvgis.status === 'ok') {
+      const d = state.pvgis.data, p = d.params || {};
+      el.textContent = `PVGIS check: ${d.source || 'PVGIS'} · ${Math.round(d.yieldKwhPerKwp).toLocaleString()} kWh/kWp/yr · lat ${d.location?.lat ?? WEATHER_LAT}, lon ${d.location?.lon ?? WEATHER_LON} · tilt ${p.angle ?? TILT_DEG}°, aspect ${p.aspect ?? 0}°, system loss ${p.loss ?? 14}% · fetched ${d.fetchedAt || 'time not recorded'}.`;
+    } else if (state.pvgis.status === 'loading') {
+      el.textContent = 'PVGIS check: loading… provisional 1,500 kWh/kWp/yr fallback scenario (not PVGIS data).';
+    } else {
+      el.textContent = `PVGIS unavailable: ${state.pvgis.error || 'request failed'}. Using the 1,500 kWh/kWp/yr fallback scenario — not PVGIS data.`;
+    }
+  }
+  async function loadPvgis() {
+    try {
+      const query = new URLSearchParams({
+        lat: String(WEATHER_LAT), lon: String(WEATHER_LON), angle: String(TILT_DEG),
+        aspect: '0', loss: '14', peakpower: '1',
+      });
+      const data = await fetchJson(`/api/pvgis?${query}`);
+      if (!(data.yieldKwhPerKwp > 0) || !Array.isArray(data.monthlyShares) || data.monthlyShares.length !== 12) {
+        throw new Error('Incomplete PVGIS response');
+      }
+      state.pvgis = { status: 'ok', data, error: null };
+    } catch (error) {
+      const offline = error instanceof TypeError || /fetch|network/i.test(error.message || '');
+      state.pvgis = {
+        status: 'unavailable', data: null,
+        error: offline ? 'PVGIS unreachable (offline or blocked)' : (error.message || 'PVGIS request failed'),
+      };
+    }
+    updateEnergySource();
+    if (selected) { updateAnnual(); updateSavings(); updateEfficiency(); }
+  }
+
   function renderDate() {
     const info = selectionInfo(), d = info.p;
     const hours = daylightHours(d.month, d.day);
@@ -56,6 +104,7 @@ export function initUI() {
     day.value = state.dayOfYear; $('hour').value = state.hour;
     const mins = Math.round(state.hour * 60);
     $('hour-label').textContent = `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    if (selected) { updateAnnual(); updateSavings(); updateCleaning(); }
   }
   function updateWeatherCard() {
     const summary = weatherSummary(state.weather);
@@ -67,14 +116,14 @@ export function initUI() {
       $('weather-label').textContent = state.weather?.loading ? 'Loading…' : kind;
     } else $('weather-label').textContent = PRESETS[state.weatherMode]?.label || state.weatherMode;
   }
-  function setWeather(snapshot) { state.weather = snapshot; updateWeatherCard(); }
+  function setWeather(snapshot) { state.weather = snapshot; updateWeatherCard(); if (selected) updateCleaning(); }
 
   async function fetchJson(url) {
     const response = await fetch(url);
     let data = {};
     try { data = await response.json(); } catch { /* non-JSON upstream error */ }
     if (!response.ok || data.ok === false) {
-      const message = data.message || data.error || `Weather request failed (HTTP ${response.status})`;
+      const message = data.message || data.error || `Request failed (HTTP ${response.status})`;
       throw new Error(message.replace(/^out_of_range:\s*/, ''));
     }
     return data;
@@ -138,8 +187,172 @@ export function initUI() {
     }
   }
 
+  function updateCleaning() {
+    if (!selected) return;
+    const info = selectionInfo();
+    const dustMultiplier = 1 + Math.min(1, (state.weather?.dustUgM3 || 0) / 500);
+    const rate = SOILING_RATE_PER_DAY * dustMultiplier;
+    const next = nextCleaningDate(info.date, state.soiling, rate, CLEANING_THRESHOLD);
+    const pct = (state.soiling * 100).toFixed(1);
+    let text;
+    if (!next) text = `Soiling ${pct}% on ${info.date} · next cleaning date unavailable at this dust rate`;
+    else if (next.days === 0) text = `Soiling ${pct}% — cleaning due now (threshold ${Math.round(CLEANING_THRESHOLD * 100)}%) as of ${info.date}`;
+    else text = `Soiling ${pct}% on ${info.date} · next cleaning ${next.date} (${next.days} simulated days at ${(rate * 100).toFixed(3)}%/day, dust ×${dustMultiplier.toFixed(2)})`;
+    const rain = state.weather?.unavailable ? 'unavailable' : `${(state.weather?.rain || 0).toFixed(1)} mm/h`;
+    $('cleaning-status').textContent = `${text} · rain ≥1 mm/h cleans 7% once per simulated day (current rain ${rain}).`;
+  }
+
+  function updateEfficiency(stats = null) {
+    if (!selected) return;
+    const el = $('efficiency-since');
+    if (!(selected.installedCount > 0)) {
+      el.textContent = 'No panels installed yet — add a roof layout to accumulate simulated energy and a performance ratio.';
+      return;
+    }
+    const s = stats || panelApi?.getStats(selected);
+    if (!s) { el.textContent = '—'; return; }
+    const energy = s.energyKwh || 0, hours = s.simHours || 0;
+    const reference = s.referenceKwh || 0;
+    const date = s.installedOn ? `since ${s.installedOn}` : 'since installation (date appears after the first clock update)';
+    let ratioText;
+    if (reference > 1e-9) ratioText = `efficiency since installation ${(energy / reference * 100).toFixed(0)}% of modeled clear-sky geometric output (cloud, temperature, soiling and shading losses)`;
+    else if (hours > 0) ratioText = 'no sun above the panel plane during simulated hours';
+    else ratioText = 'advance the clock to accumulate energy';
+    el.textContent = `${energy.toFixed(2)} kWh over ${hours.toFixed(1)} simulated h ${date} (${s.count} panels · ${s.kwp.toFixed(1)} kWp) · ${ratioText}. Module STC efficiency ${s.efficiency.toFixed(1)}%.`;
+  }
+  function updateShade(stats = null) {
+    if (!selected) return;
+    const el = $('shade-status');
+    if (!selected.roof) { el.textContent = 'No modeled roof — neighbor shading does not apply.'; return; }
+    const info = roofInfo || panelApi?.getRoofInfo(selected);
+    const night = stats?.shadeBelowHorizon ?? info?.shadeBelowHorizon;
+    if (night) { el.textContent = 'Sun is below the horizon: no direct sunlight on the roof right now.'; return; }
+    const fraction = typeof stats?.shadeFraction === 'number' ? stats.shadeFraction : info?.shadeFraction;
+    if (typeof fraction !== 'number') { el.textContent = 'Measuring geometric shade across usable roof slots…'; return; }
+    const pct = Math.round(fraction * 100);
+    el.textContent = `${pct}% of usable roof slots shaded by modeled neighboring structures and obstacles at the current sun (geometric raycast, not a horizon survey).` + (pct === 100 && (selected.installedCount > 0) ? ' Installed panels are fully shaded right now, so output is 0 kW.' : '');
+  }
+
+  function updateSavings() {
+    if (!selected) return;
+    const y = currentYield();
+    const cost = +$('install-cost').value, tariff = +$('tariff').value;
+    const priceDate = $('price-date').value || 'date not recorded';
+    const priceSource = $('price-source').value.trim() || 'user input, no external source';
+    const basisText = `user-entered value · date: ${priceDate} · source: ${priceSource}`;
+    $('finance-basis').textContent = `Finance basis: ${basisText}. Yield basis: ${Math.round(y.value).toLocaleString()} kWh/kWp/yr (${y.sourceShort}). No tariff, installation price, subsidy or degradation is built in.`;
+    const usingInstalled = (selected.installedKwp || 0) > 0;
+    const kw = usingInstalled ? selected.installedKwp : selected.kw;
+    const basis = usingInstalled ? 'installed' : 'potential';
+    const annual = kw * y.value;
+    if (!(tariff > 0)) {
+      $('savings').textContent = `Based on ${basis} ${kw.toFixed(1)} kWp (${Math.round(y.value).toLocaleString()} kWh/kWp/yr, ${y.sourceShort}). Enter your own electricity value to calculate gross savings.`;
+      return;
+    }
+    const value = annual * tariff;
+    $('savings').textContent = cost > 0
+      ? `Gross value ≈ ${Math.round(value).toLocaleString()} EGP/year (${basis} ${kw.toFixed(1)} kWp × ${Math.round(y.value).toLocaleString()} kWh/kWp/yr, ${y.sourceShort}) · simple payback ≈ ${(cost / Math.max(value, 1)).toFixed(1)} years (before maintenance, self-consumption/export rules and degradation). Basis: ${basisText}.`
+      : `Gross value ≈ ${Math.round(value).toLocaleString()} EGP/year (${basis} ${kw.toFixed(1)} kWp × ${Math.round(y.value).toLocaleString()} kWh/kWp/yr, ${y.sourceShort}). Enter your own installed cost for simple payback. Basis: ${basisText}.`;
+  }
+  function updateAnnual() {
+    if (!selected) return;
+    const y = currentYield();
+    selected.yield = y.value;
+    const p = parts();
+    const usingInstalled = (selected.installedKwp || 0) > 0;
+    const kw = usingInstalled ? selected.installedKwp : selected.kw;
+    const summary = energySummary(kw, y.value, p.month - 1, y.shares);
+    $('annual-label').textContent = `${usingInstalled ? 'Installed' : 'Potential'} annual scenario (${Math.round(y.value).toLocaleString()} kWh/kWp/yr, ${y.sourceShort})`;
+    $('annual-energy').textContent = selected.usable ? `${Math.round(summary.annualKwh).toLocaleString()} kWh/yr` : 'Not applicable';
+    $('daily-energy').textContent = selected.usable ? `${summary.dailyKwh.toFixed(1)} kWh/day` : 'Not applicable';
+    $('monthly-energy').textContent = selected.usable ? `${Math.round(summary.monthlyKwh).toLocaleString()} kWh/${monthName(p.month)}` : 'Not applicable';
+    const peak = peakSolarHour(p.month, p.day);
+    $('peak-time').textContent = selected.usable
+      ? `Peak around ${formatHour(peak)} local solar time on ${p.day} ${monthName(p.month)} · total installed ${selected.installedKwp ? selected.installedKwp.toFixed(1) : '0.0'} kWp vs potential ${selected.kw.toFixed(1)} kWp · live output above.`
+      : 'Selectable civic place · no modeled roof energy estimate';
+  }
+  function updateInstalled(installed, refreshOnly = false) {
+    if (!selected) return;
+    const before = `${selected.installedCount}|${selected.installedKwp}`;
+    selected.installedCount = installed.count || 0;
+    selected.installedKwp = installed.kwp || 0;
+    $('installed-count').textContent = `${selected.installedCount} panels · ${selected.installedKwp.toFixed(1)} kWp`;
+    $('installed-output').textContent = `${(installed.power || 0).toFixed(2)} kW · ${(selected.installedKwp ? (installed.power || 0) / selected.installedKwp * 100 : 0).toFixed(0)}% of STC`;
+    $('power').textContent = `${(installed.power || 0).toFixed(2)} kW`;
+    updateEfficiency(installed);
+    updateShade(installed);
+    if (refreshOnly && before === `${selected.installedCount}|${selected.installedKwp}`) return;
+    updateAnnual();
+    updateSavings();
+  }
+  function select(building, installed = { count: 0, kwp: 0, power: 0, efficiency: 22.1 }, refreshOnly = false) {
+    if (refreshOnly) { updateInstalled(installed, true); return; }
+    roofInfo = building?.roof && panelApi ? panelApi.getRoofInfo(building) : null;
+    selected = {
+      ...building, kw: (building.usable || 0) * POTENTIAL_KWP_PER_M2, yield: currentYield().value,
+      installedCount: installed.count || 0, installedKwp: installed.kwp || 0,
+    };
+    inspector.classList.remove('hidden');
+    $('building-name').textContent = building.name;
+    $('building-area').textContent = describeBuilding(building);
+    $('roof-area').textContent = building.roof ? `${building.area} m² (oriented-box approximation)`
+      : (building.type === 'park' || building.kind === 'park') ? `${building.area} m² mapped boundary, no roof` : 'Not applicable';
+    $('usable-area').textContent = building.usable ? `${building.usable} m²` : 'No modeled solar roof';
+    $('system-size').textContent = building.usable ? `${selected.kw.toFixed(1)} kWp potential` : 'Not applicable';
+    const suitability = roofSuitability(building, roofInfo);
+    $('roof-status').textContent = `${suitability.suitable ? 'Modeled as suitable' : 'Not suitable'} — ${suitability.reasons.join('; ')}.`;
+    if (building.roof && roofInfo) {
+      const blockers = Object.entries(roofInfo.blockers).map(([label, count]) => `${count} ${label}`).join(', ');
+      $('layout-status').textContent = `${roofInfo.total} slot positions in a ${roofInfo.cols}×${roofInfo.rows} roof grid · ${roofInfo.usable} usable · ${roofInfo.blocked} blocked${blockers ? ` (${blockers})` : ''} · capacity cap ${roofInfo.capacity} panels. Hover the roof to show the slot grid; click a slot to place one panel.`;
+      $('layout-capacity').textContent = `${roofInfo.capacity} panels · ${(roofInfo.capacity * PANEL_PEAK_KW).toFixed(1)} kWp max`;
+    } else {
+      $('layout-status').textContent = 'No roof slot grid: this place cannot host modeled panels.';
+      $('layout-capacity').textContent = 'Not applicable';
+    }
+    $('add-layout').disabled = !building.roof; $('clear-panels').disabled = !building.roof;
+    $('shade-status').textContent = building.roof ? 'Measuring geometric shade across usable roof slots…' : 'No modeled roof — neighbor shading does not apply.';
+    updateInstalled(installed, false);
+    updateCleaning();
+  }
+  function cleanIfRaining() {
+    const rain = state.weather?.rain || 0;
+    if (rain >= 1 && lastRainDay !== state.dayOfYear) {
+      state.soiling = Math.max(.015, state.soiling - .07);
+      lastRainDay = state.dayOfYear;
+    }
+  }
+  function tick(dt) {
+    if (!state.playing) return 0;
+    const advancedHours = dt * 24 * state.daysPerSecond;
+    const previousDay = state.dayOfYear;
+    state.hour += advancedHours;
+    if (state.hour >= 24) {
+      const days = Math.floor(state.hour / 24);
+      state.hour %= 24;
+      state.dayOfYear = ((state.dayOfYear - 1 + days) % 365) + 1;
+      const dustMultiplier = 1 + Math.min(1, (state.weather?.dustUgM3 || 0) / 500);
+      state.soiling = Math.min(.22, state.soiling + SOILING_RATE_PER_DAY * days * dustMultiplier);
+    }
+    cleanIfRaining();
+    renderDate();
+    const hourBucket = Math.floor(state.hour), dayChanged = state.dayOfYear !== previousDay;
+    if (dayChanged || hourBucket !== lastTickWeather.hour || state.weatherMode !== lastTickWeather.mode) {
+      lastTickWeather = { hour: hourBucket, mode: state.weatherMode };
+      loadWeatherForSelection(false);
+    }
+    return advancedHours;
+  }
+  function setSolar(position) {
+    $('sun-status').textContent = position.altitude > 0 ? 'DAYLIGHT' : 'AFTER SUNSET';
+    cleanIfRaining();
+    $('soiling').textContent = `${Math.round(state.soiling * 100)}%`;
+    if (selected) updateCleaning();
+  }
+
   renderDate();
   updateWeatherCard();
+  updateEnergySource();
+  loadPvgis();
   loadWeatherForSelection(true);
 
   day.oninput = () => { state.dayOfYear = +day.value; renderDate(); loadWeatherForSelection(false); };
@@ -153,96 +366,24 @@ export function initUI() {
     loadWeatherForSelection(true);
   };
   $('close-inspector').onclick = () => inspector.classList.add('hidden');
-  $('tariff').oninput = $('install-cost').oninput = () => updateSavings();
-
-  function updateSavings() {
-    if (!selected) return;
-    const cost = +$('install-cost').value, tariff = +$('tariff').value;
-    const usingInstalled = (selected.installedKwp || 0) > 0;
-    const kw = usingInstalled ? selected.installedKwp : selected.kw;
-    const basis = usingInstalled ? 'installed' : 'potential';
-    const annual = kw * selected.yield;
-    if (!(tariff > 0)) {
-      $('savings').textContent = `Based on ${basis} ${kw.toFixed(1)} kWp (1,500 kWh/kWp/year scenario). Enter your applicable electricity value to calculate gross savings.`;
-      return;
-    }
-    const value = annual * tariff;
-    $('savings').textContent = cost > 0
-      ? `Gross value ≈ ${Math.round(value).toLocaleString()} EGP/year (${basis} ${kw.toFixed(1)} kWp) · simple payback ≈ ${(cost / Math.max(value, 1)).toFixed(1)} years (before maintenance, self-consumption/export rules and degradation).`
-      : `Gross value ≈ ${Math.round(value).toLocaleString()} EGP/year (${basis} ${kw.toFixed(1)} kWp). Enter installed cost for simple payback.`;
-  }
-  function updateAnnual() {
-    if (!selected) return;
-    const usingInstalled = (selected.installedKwp || 0) > 0;
-    const kw = usingInstalled ? selected.installedKwp : selected.kw;
-    $('annual-label').textContent = `${usingInstalled ? 'Installed' : 'Potential'} annual scenario (1,500 kWh/kWp est.)`;
-    $('annual-energy').textContent = selected.usable ? `${Math.round(kw * selected.yield).toLocaleString()} kWh/yr` : 'Not applicable';
-    $('peak-time').textContent = selected.usable
-      ? `Total installed ${selected.installedKwp ? selected.installedKwp.toFixed(1) : '0.0'} kWp vs potential ${selected.kw.toFixed(1)} kWp · peak around solar noon`
-      : 'Selectable civic place · no modeled roof energy estimate';
-  }
-  function updateInstalled(installed, refreshOnly = false) {
-    if (!selected) return;
-    const before = `${selected.installedCount}|${selected.installedKwp}`;
-    selected.installedCount = installed.count || 0;
-    selected.installedKwp = installed.kwp || 0;
-    $('installed-count').textContent = `${selected.installedCount} panels · ${selected.installedKwp.toFixed(1)} kWp`;
-    $('installed-output').textContent = `${(installed.power || 0).toFixed(2)} kW · ${(selected.installedKwp ? (installed.power || 0) / selected.installedKwp * 100 : 0).toFixed(0)}% of STC`;
-    $('power').textContent = `${(installed.power || 0).toFixed(2)} kW`;
-    if (refreshOnly && before === `${selected.installedCount}|${selected.installedKwp}`) return;
-    updateAnnual();
-    updateSavings();
-  }
-  function select(building, installed = { count: 0, kwp: 0, power: 0, efficiency: 22.1 }, refreshOnly = false) {
-    if (refreshOnly) { updateInstalled(installed, true); return; }
-    selected = {
-      ...building, kw: (building.usable || 0) * POTENTIAL_KWP_PER_M2, yield: 1500,
-      installedCount: installed.count || 0, installedKwp: installed.kwp || 0,
-    };
-    inspector.classList.remove('hidden');
-    $('building-name').textContent = building.name;
-    $('building-area').textContent = describeBuilding(building);
-    $('usable-area').textContent = building.usable ? `${building.usable} m²` : 'No modeled solar roof';
-    $('system-size').textContent = building.usable ? `${selected.kw.toFixed(1)} kWp potential` : 'Not applicable';
-    $('add-layout').disabled = !building.roof; $('clear-panels').disabled = !building.roof;
-    updateInstalled(installed, false);
-  }
-  function cleanIfRaining() {
-    const rain = state.weather?.rain || 0;
-    if (rain >= 1 && lastRainDay !== state.dayOfYear) {
-      state.soiling = Math.max(.015, state.soiling - .07);
-      lastRainDay = state.dayOfYear;
-    }
-  }
-  function tick(dt) {
-    if (!state.playing) return;
-    const previousDay = state.dayOfYear;
-    state.hour += dt * 24 * state.daysPerSecond;
-    if (state.hour >= 24) {
-      const days = Math.floor(state.hour / 24);
-      state.hour %= 24;
-      state.dayOfYear = ((state.dayOfYear - 1 + days) % 365) + 1;
-      const dustMultiplier = 1 + Math.min(1, (state.weather?.dustUgM3 || 0) / 500);
-      state.soiling = Math.min(.22, state.soiling + .00018 * days * dustMultiplier);
-    }
-    cleanIfRaining();
-    renderDate();
-    const hourBucket = Math.floor(state.hour), dayChanged = state.dayOfYear !== previousDay;
-    if (dayChanged || hourBucket !== lastTickWeather.hour || state.weatherMode !== lastTickWeather.mode) {
-      lastTickWeather = { hour: hourBucket, mode: state.weatherMode };
-      loadWeatherForSelection(false);
-    }
-  }
-  function setSolar(position) {
-    $('sun-status').textContent = position.altitude > 0 ? 'DAYLIGHT' : 'AFTER SUNSET';
-    cleanIfRaining();
-    $('soiling').textContent = `${Math.round(state.soiling * 100)}%`;
+  const financeChanged = () => updateSavings();
+  for (const id of ['tariff', 'install-cost', 'price-date', 'price-source']) {
+    $(id).oninput = financeChanged;
+    $(id).onchange = financeChanged;
   }
   return {
     state, select, setSolar, tick,
-    bindPanels(panels) { $('add-layout').onclick = panels.addLayout; $('clear-panels').onclick = panels.clear; },
+    bindPanels(panels) {
+      panelApi = panels;
+      $('add-layout').onclick = panels.addLayout;
+      $('clear-panels').onclick = panels.clear;
+    },
     getWeather: () => weatherForPhysics(state.weather),
     getWeatherSnapshot: () => state.weather,
+    getCalendar() {
+      const info = selectionInfo();
+      return { label: info.date, dayOfYear: state.dayOfYear, year: info.year, month: info.p.month, day: info.p.day };
+    },
     refreshWeather: () => { weatherKey = ''; return loadWeatherForSelection(true); },
   };
 }
