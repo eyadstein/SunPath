@@ -40,6 +40,20 @@ const wheelGeo = new THREE.CylinderGeometry(1, 1, 1, 12);
 wheelGeo.rotateZ(Math.PI / 2);
 const bikeWheelGeo = new THREE.TorusGeometry(1, .06, 6, 14);
 bikeWheelGeo.rotateY(Math.PI / 2);
+const signalPoleGeo = new THREE.CylinderGeometry(.07, .1, 3.3, 7);
+const signalLensGeo = new THREE.CircleGeometry(.15, 12);
+const signalLensCache = new Map();
+const signalColors = { red: [0xff3b30, 0x3c1110], yellow: [0xffc23d, 0x3a3011], green: [0x3ddc84, 0x0d2f20] };
+function signalLensMaterial(name, on) {
+  const key = `${name}:${on ? 'on' : 'off'}`;
+  if (!signalLensCache.has(key)) {
+    const [bright, dim] = signalColors[name];
+    signalLensCache.set(key, new THREE.MeshBasicMaterial({
+      color: on ? bright : dim, transparent: true, opacity: on ? 1 : .28, fog: false,
+    }));
+  }
+  return signalLensCache.get(key);
+}
 const matCache = new Map();
 const material = (key, make) => { if (!matCache.has(key)) matCache.set(key, make()); return matCache.get(key); };
 const paint = color => material(`paint:${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: .46, metalness: .28 }));
@@ -164,16 +178,15 @@ function buildVehicle(type, ri, k) {
 
 function createSignalVisual(signal) {
   const group = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.07, .1, 3.3, 7), material('pole', () => new THREE.MeshStandardMaterial({ color: 0x3f4646, roughness: .5, metalness: .6 })));
+  const pole = new THREE.Mesh(signalPoleGeo, material('pole', () => new THREE.MeshStandardMaterial({ color: 0x3f4646, roughness: .5, metalness: .6 })));
   pole.position.y = 1.65; pole.castShadow = true; group.add(pole);
   box(group, dark(), .52, 1.3, .3, 0, 3.45, 0);
-  const specs = [['red', 0xff3b30, 0x3c1110, .4], ['yellow', 0xffc23d, 0x3a3011, 0], ['green', 0x3ddc84, 0x0d2f20, -.4]];
+  const specs = [['red', .4], ['yellow', 0], ['green', -.4]];
   const lenses = [];
-  for (const [name, bright, dim, y] of specs) {
-    const lensMat = new THREE.MeshBasicMaterial({ color: dim, transparent: true, opacity: .3, fog: false });
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(.15, 12), lensMat);
+  for (const [name, y] of specs) {
+    const lens = new THREE.Mesh(signalLensGeo, signalLensMaterial(name, false));
     lens.position.set(0, 3.45 + y, .16); group.add(lens);
-    lenses.push({ name, lens, material: lensMat, bright, dim });
+    lenses.push({ name, lens });
   }
   signal.group = group; signal.lenses = lenses;
   applySignalVisual(signal, 'green');
@@ -183,9 +196,7 @@ function applySignalVisual(signal, state) {
   if (signal.state === state) return;
   signal.state = state;
   for (const item of signal.lenses) {
-    const on = item.name === state;
-    item.material.color.setHex(on ? item.bright : item.dim);
-    item.material.opacity = on ? 1 : .28;
+    item.lens.material = signalLensMaterial(item.name, item.name === state);
   }
 }
 

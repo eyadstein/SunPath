@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.52.0
+          node node_modules/playwright/cli.js install --with-deps chromium
+
+      - name: Python unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Start local server
+        run: |
+          python server.py > server.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:8000/ > /dev/null; then exit 0; fi
+            sleep 0.5
+          done
+          echo "Server did not start"
+          cat server.log
+          exit 1
+
+      - name: Browser unit tests
+        env:
+          SUNPATH_URL: http://localhost:8000
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE: ''
+        run: node tests/run-html-tests.cjs

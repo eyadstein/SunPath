@@ -9,6 +9,7 @@ import { createTraffic } from './traffic.js';
 import { createPeople } from './people.js';
 import { createAmbience, createSoundscape } from './ambience.js';
 import { cameraPresets, TOUR_STEPS, createTour } from './tour.js';
+import { facadeDetailVisible, qualitySettings } from './quality.js';
 
 function showFatal(title, detail) {
   const overlay = document.getElementById('loading-overlay');
@@ -40,8 +41,10 @@ document.body.appendChild(renderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = .055;
 controls.maxPolarAngle = Math.PI / 2.08;
+const quality = { low: false };
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setPixelRatio(qualitySettings(quality.low, devicePixelRatio).pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
 });
 
@@ -58,6 +61,30 @@ ui.bindPanels(panels);
 const traffic = createTraffic(scene, { routes: city.routes, center });
 const people = createPeople(scene, { routes: city.routes, center });
 const ambience = createAmbience(scene, city);
+const qualitySelect = document.getElementById('quality-mode');
+function applyQuality(low) {
+  quality.low = !!low;
+  const settings = qualitySettings(quality.low, devicePixelRatio);
+  renderer.setPixelRatio(settings.pixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = settings.shadows;
+  sun.setShadows(settings.shadows);
+  const detail = !quality.low;
+  ambience.setVisible(detail);
+  for (const vehicle of traffic.vehicles) vehicle.car.visible = detail;
+  for (const signal of traffic.signals) signal.group.visible = detail;
+  for (const person of people.people) person.group.visible = detail;
+  if (qualitySelect) qualitySelect.value = quality.low ? 'low' : 'high';
+  const qualityLabel = document.getElementById('quality-label');
+  if (qualityLabel) qualityLabel.textContent = quality.low ? 'Low' : 'High';
+  document.body.classList.toggle('low-quality', quality.low);
+}
+if (qualitySelect) qualitySelect.onchange = () => applyQuality(qualitySelect.value === 'low');
+function updateLOD() {
+  const show = facadeDetailVisible(camera.position.distanceTo(controls.target), quality.low);
+  for (const mesh of city.facadeMeshes || []) mesh.visible = show;
+}
+applyQuality(false);
 const sound = createSoundscape();
 const soundToggle = document.getElementById('sound-toggle');
 const soundVolume = document.getElementById('sound-volume');
@@ -173,6 +200,7 @@ function animate() {
   people.update(dt);
   ambience.update(dt, weather.wind);
   controls.update();
+  updateLOD();
   renderer.render(scene, camera);
 }
 animate();

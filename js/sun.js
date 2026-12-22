@@ -160,6 +160,7 @@ export function createSun(scene, nightLights = [], { center = new THREE.Vector3(
       else scene.background?.lerpColors(SKY_DUSK, SKY_DAY, THREE.MathUtils.clamp(altDeg / 15, 0, 1));
       if (scene.fog) scene.fog.color.copy(scene.background);
     },
+    setShadows(enabled) { light.castShadow = !!enabled; },
     getDirection: () => direction, getPosition: () => position,
     getMoonInfo: () => moonInfo, moonMesh: moon,
   };

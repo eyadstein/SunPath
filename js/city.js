@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CAIRO_DATA } from './cairo-data.js';
 import { project, WINDOW, WINDOW_BOUNDS, ORIGIN, ATTRIBUTION } from './geography.js';
 import { createMaterials } from './materials.js';
-import { addFacade } from './facades.js';
+import { createFacadeBatch } from './facades.js';
 
 const DEG = Math.PI / 180;
 const ROAD_Y = 0.25;
@@ -14,7 +14,13 @@ const styles = {
   water: [0xa9b9b3, 0x426f74], electricity: [0xb5ab95, 0x665c4e], theatre: [0xd2b894, 0x6c5d54],
   church: [0xcdbfa6, 0x6a6f78],
 };
-const mat = (color, roughness = .82, side = THREE.FrontSide) => new THREE.MeshStandardMaterial({ color, roughness, side });
+const matCache = new Map(), geoCache = new Map();
+const mat = (color, roughness = .82, side = THREE.FrontSide) => {
+  const key = `${color}:${roughness}:${side}`;
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness, side }));
+  return matCache.get(key);
+};
+const geo = (key, make) => { if (!geoCache.has(key)) geoCache.set(key, make()); return geoCache.get(key); };
 const tag = (mesh, data) => { mesh.userData.building = data; };
 
 export function createCity(scene) {
@@ -23,6 +29,7 @@ export function createCity(scene) {
   const span = { width: xMax - xMin, depth: zMax - zMin };
   const roofs = [], obstacles = [], pickables = [], focus = { tower: new THREE.Vector3() }, nightLights = [];
   const materials = createMaterials();
+  const facades = createFacadeBatch();
   scene.fog = new THREE.Fog(0x9db9c5, span.width * 0.85, span.width * 1.9);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(span.width + 3000, span.depth + 3000), materials.ground);
@@ -32,7 +39,8 @@ export function createCity(scene) {
   const water = buildWater(scene, materials);
   const { bridgeInfo, pavements, groundRoutes, namedBridges } = buildRoads(scene, materials);
   const parks = buildParks(scene, pickables, materials);
-  buildBuildings(scene, roofs, obstacles, pickables, materials);
+  buildBuildings(scene, roofs, obstacles, pickables, materials, facades);
+  const facadeMeshes = facades.build(scene);
   buildTower(scene, obstacles, pickables, focus);
   const treeMeshes = buildTrees(scene, obstacles);
   const { palms, trunks: palmTrunks, fronds: palmFronds } = buildPalms(scene, obstacles);
@@ -48,7 +56,7 @@ export function createCity(scene) {
     roofs, obstacles, pickables, focus, nightLights, animate,
     bridgeInfo, water, parks, materials, urbanGround: ground, waterMaterial: materials.water,
     pavements, palms, palmMeshes: { trunks: palmTrunks, fronds: palmFronds }, treeMeshes,
-    routes: groundRoutes, namedBridges,
+    facadeMeshes, routes: groundRoutes, namedBridges,
     geography: { origin: ORIGIN, window: WINDOW, bounds: WINDOW_BOUNDS, center, span, attribution: ATTRIBUTION },
   };
 }
@@ -213,7 +221,7 @@ function buildRoads(scene, materials) {
     const mesh = new THREE.Mesh(g, bridgeMat); mesh.castShadow = true; mesh.receiveShadow = true; mesh.name = 'Elevated bridges'; scene.add(mesh);
   }
   if (supportMatrices.length) {
-    const supports = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0x8b8478, .9), supportMatrices.length);
+    const supports = new THREE.InstancedMesh(geo('unit-box', () => new THREE.BoxGeometry(1, 1, 1)), mat(0x8b8478, .9), supportMatrices.length);
     supportMatrices.forEach((m, i) => supports.setMatrixAt(i, m));
     supports.castShadow = true; supports.receiveShadow = true; supports.name = 'Bridge supports'; scene.add(supports);
   }
@@ -244,7 +252,7 @@ function worldOffset(x, z, rotDeg, lx, lz) {
   return { x: x + lx * c + lz * s, z: z - lx * s + lz * c };
 }
 
-function buildBuildings(scene, roofs, obstacles, pickables, materials) {
+function buildBuildings(scene, roofs, obstacles, pickables, materials, facades) {
   for (const data of CAIRO_DATA.buildings) {
     const [wallColor, detailColor] = styles[data.kind] || styles.office;
     const { x, z } = project(data.lat, data.lon);
@@ -256,7 +264,7 @@ function buildBuildings(scene, roofs, obstacles, pickables, materials) {
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(data.w, data.h, data.d), materials.wall(wallColor));
     body.position.set(x, data.h / 2, z); body.rotation.y = rot; body.castShadow = body.receiveShadow = true;
-    tag(body, info); addFacade(body, data, detailColor); scene.add(body); obstacles.push(body); pickables.push(body);
+    tag(body, info); facades.add(body, data, detailColor); scene.add(body); obstacles.push(body); pickables.push(body);
 
     const roof = new THREE.Mesh(new THREE.BoxGeometry(data.w, .45, data.d), materials.roof);
     roof.position.set(x, data.h + .225, z); roof.rotation.y = rot; roof.castShadow = roof.receiveShadow = true;
@@ -264,24 +272,24 @@ function buildBuildings(scene, roofs, obstacles, pickables, materials) {
     const roofTop = data.h + .45;
 
     if (data.kind === 'mosque') {
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(4.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x79a18f, .48));
+      const dome = new THREE.Mesh(geo('mosque-dome', () => new THREE.SphereGeometry(4.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2)), mat(0x79a18f, .48));
       dome.position.set(x, roofTop, z); dome.castShadow = true; tag(dome, info); scene.add(dome); pickables.push(dome); obstacles.push(dome);
       const p = worldOffset(x, z, data.rot, data.w * .38, -data.d * .35);
-      const minaret = new THREE.Mesh(new THREE.CylinderGeometry(.8, 1.1, 11, 8), mat(0xd8c79e));
+      const minaret = new THREE.Mesh(geo('minaret', () => new THREE.CylinderGeometry(.8, 1.1, 11, 8)), mat(0xd8c79e));
       minaret.position.set(p.x, roofTop + 5.5, p.z); minaret.castShadow = true; tag(minaret, info); scene.add(minaret); pickables.push(minaret); obstacles.push(minaret);
     }
     if (['water', 'electricity', 'power'].includes(data.kind)) {
       for (let i = 0; i < 3; i++) {
         const lx = (i - 1) * Math.min(4.5, data.w * 0.2), lz = data.d * .26;
         const p = worldOffset(x, z, data.rot, lx, lz);
-        const unit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 2.5), mat(detailColor));
+        const unit = new THREE.Mesh(geo('roof-unit', () => new THREE.BoxGeometry(2.2, 2.2, 2.5)), mat(detailColor));
         unit.position.set(p.x, roofTop + 1.25, p.z); unit.rotation.y = rot; unit.castShadow = true;
         tag(unit, info); scene.add(unit); pickables.push(unit); obstacles.push(unit);
       }
     }
     if (data.kind === 'fire') {
       const p = worldOffset(x, z, data.rot, 0, data.d / 2 + .2);
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.4, .18), mat(0xc74735));
+      const sign = new THREE.Mesh(geo('fire-sign', () => new THREE.BoxGeometry(4.5, 1.4, .18)), mat(0xc74735));
       sign.position.set(p.x, Math.max(2.4, data.h - 2.2), p.z); sign.rotation.y = rot;
       tag(sign, info); scene.add(sign); pickables.push(sign);
     }
@@ -292,12 +300,12 @@ function buildTower(scene, obstacles, pickables, focus) {
   const landmark = CAIRO_DATA.landmarks.find(l => l.kind === 'tower');
   const { x, z } = project(landmark.lat, landmark.lon);
   const tower = new THREE.Group(), stone = mat(0xbda477, .63), crownMat = mat(0xd0b989, .55);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(9, 11.5, 8, 16), stone); base.position.y = 4; tower.add(base);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 7.2, 144, 16), stone); stem.position.y = 80; tower.add(stem);
-  const upper = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.4, 10, 12), stone); upper.position.y = 157; tower.add(upper);
-  const pod = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 8.5, 10, 20), crownMat); pod.position.y = 167; tower.add(pod);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 6, 8, 12), stone); crown.position.y = 176; tower.add(crown);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(1.2, 7, 12), stone); tip.position.y = 183.5; tower.add(tip);
+  const base = new THREE.Mesh(geo('tower-base', () => new THREE.CylinderGeometry(9, 11.5, 8, 16)), stone); base.position.y = 4; tower.add(base);
+  const stem = new THREE.Mesh(geo('tower-stem', () => new THREE.CylinderGeometry(4.4, 7.2, 144, 16)), stone); stem.position.y = 80; tower.add(stem);
+  const upper = new THREE.Mesh(geo('tower-upper', () => new THREE.CylinderGeometry(3.4, 4.4, 10, 12)), stone); upper.position.y = 157; tower.add(upper);
+  const pod = new THREE.Mesh(geo('tower-pod', () => new THREE.CylinderGeometry(10.5, 8.5, 10, 20)), crownMat); pod.position.y = 167; tower.add(pod);
+  const crown = new THREE.Mesh(geo('tower-crown', () => new THREE.CylinderGeometry(4.5, 6, 8, 12)), stone); crown.position.y = 176; tower.add(crown);
+  const tip = new THREE.Mesh(geo('tower-tip', () => new THREE.ConeGeometry(1.2, 7, 12)), stone); tip.position.y = 183.5; tower.add(tip);
   const info = {
     id: landmark.id, osmId: landmark.osmId, name: landmark.name, type: 'landmark', kind: 'tower',
     area: 0, usable: 0, height: landmark.height, h: landmark.height, roof: null, approximate: true,
@@ -314,8 +322,8 @@ function buildTower(scene, obstacles, pickables, focus) {
 
 function buildTrees(scene, obstacles) {
   const trees = CAIRO_DATA.trees;
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.22, .34, 2.7, 6), mat(0x75543a), trees.length);
-  const leaves = new THREE.InstancedMesh(new THREE.SphereGeometry(1.7, 7, 6), mat(0x536c49), trees.length);
+  const trunks = new THREE.InstancedMesh(geo('tree-trunk', () => new THREE.CylinderGeometry(.22, .34, 2.7, 6)), mat(0x75543a), trees.length);
+  const leaves = new THREE.InstancedMesh(geo('tree-leaves', () => new THREE.SphereGeometry(1.7, 7, 6)), mat(0x536c49), trees.length);
   const dummy = new THREE.Object3D();
   trees.forEach(([lat, lon, scale], i) => {
     const { x, z } = project(lat, lon);
@@ -335,10 +343,13 @@ function buildPalms(scene, obstacles) {
     const { x, z } = project(lat, lon);
     return { x, z, scale: (scale || 1) * 1.08 };
   });
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.2, .34, 5.2, 7), mat(0x6b4f38, .94), palms.length);
-  const frondGeometry = new THREE.ConeGeometry(.42, 3.2, 4);
-  frondGeometry.rotateZ(-Math.PI / 2);
-  frondGeometry.translate(1.6, 0, 0);
+  const trunks = new THREE.InstancedMesh(geo('palm-trunk', () => new THREE.CylinderGeometry(.2, .34, 5.2, 7)), mat(0x6b4f38, .94), palms.length);
+  const frondGeometry = geo('palm-frond', () => {
+    const frond = new THREE.ConeGeometry(.42, 3.2, 4);
+    frond.rotateZ(-Math.PI / 2);
+    frond.translate(1.6, 0, 0);
+    return frond;
+  });
   const frondsPerPalm = 7;
   const fronds = new THREE.InstancedMesh(frondGeometry, mat(0x3f6b3c, .84, THREE.DoubleSide), palms.length * frondsPerPalm);
   const dummy = new THREE.Object3D();
@@ -368,9 +379,10 @@ function buildPalms(scene, obstacles) {
 
 function buildLamps(scene, nightLights) {
   const lamps = CAIRO_DATA.lamps;
-  const poleMat = mat(0x454b48, .55), lampMat = new THREE.MeshStandardMaterial({ color: 0xffd995, emissive: 0x100800, roughness: .3 });
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .14, 5, 6), poleMat, lamps.length);
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.28, 8, 6), lampMat, lamps.length);
+  const poleMat = mat(0x454b48, .55), lampMat = mat(0xffd995, .3);
+  lampMat.emissive.setHex(0x100800);
+  const poles = new THREE.InstancedMesh(geo('lamp-pole', () => new THREE.CylinderGeometry(.09, .14, 5, 6)), poleMat, lamps.length);
+  const bulbs = new THREE.InstancedMesh(geo('lamp-bulb', () => new THREE.SphereGeometry(.28, 8, 6)), lampMat, lamps.length);
   const dummy = new THREE.Object3D();
   lamps.forEach(([lat, lon], i) => {
     const { x, z } = project(lat, lon);

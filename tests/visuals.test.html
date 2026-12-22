@@ -54,7 +54,7 @@
         const info = o.userData.building;
         return info && o.geometry?.type === 'BoxGeometry' && o.geometry.parameters.height === info.h;
       });
-      let balconied = 0, windowMeshes = 0;
+      let balconied = 0, windowInstances = 0, expectedWindows = 0, windowMeshes = 0;
       const windowMaterials = new Set(), windowProfiles = new Set();
       for (const body of bodies) {
         const facade = body.userData.facade;
@@ -63,18 +63,23 @@
         assert(body.material.isMeshStandardMaterial && body.material.bumpMap, `${body.userData.building.name} wall lacks PBR bump`);
         if (facade.balconyCount > 0) balconied++;
         windowProfiles.add(facade.profile);
-        body.traverse(o => {
-          if (!o.isInstancedMesh) return;
-          if (o.geometry?.type === 'PlaneGeometry') {
-            windowMeshes++;
-            windowMaterials.add(o.material.uuid);
-            assert(o.material.roughness <= .55 && o.material.metalness > .2, 'window material should be glossy PBR');
-          }
-        });
+        expectedWindows += facade.windowCount;
+      }
+      assert(Array.isArray(city.facadeMeshes), 'city should expose batched facade meshes for LOD');
+      for (const mesh of city.facadeMeshes) {
+        assert(mesh.isInstancedMesh, 'facade batches should be instanced meshes');
+        if (mesh.geometry?.type === 'PlaneGeometry') {
+          windowMeshes++;
+          windowInstances += mesh.count;
+          windowMaterials.add(mesh.material.uuid);
+          assert(mesh.material.roughness <= .55 && mesh.material.metalness > .2, 'window material should be glossy PBR');
+        }
       }
       assert(bodies.length >= 60, `only ${bodies.length} bodies`);
       assert(balconied >= 10, `only ${balconied} buildings have balconies`);
-      assert(windowMeshes >= bodies.length, 'window instancing missing');
+      assert(windowMeshes >= 4 && windowMeshes <= 20, `expected city-wide batched window meshes, got ${windowMeshes}`);
+      assert(windowInstances === expectedWindows, `window instances ${windowInstances} != facade count ${expectedWindows}`);
+      assert(city.facadeMeshes.some(m => /balcon/i.test(m.name)), 'batched balcony meshes missing');
       assert(windowMaterials.size >= 4, `expected varied window materials, got ${windowMaterials.size}`);
       assert(windowProfiles.size >= 4, `expected varied facade profiles, got ${windowProfiles.size}`);
     });

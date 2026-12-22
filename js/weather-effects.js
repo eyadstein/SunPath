@@ -16,15 +16,21 @@ export function createWeatherEffects(scene, { center = [22, 0, 0], span = 220 } 
   const clouds = new THREE.Group();
   const puffs = [];
   const cloudCount = Math.round(14 * particleScale);
+  const cloudMesh = new THREE.InstancedMesh(cloudGeometry, cloudMaterial, cloudCount);
+  cloudMesh.name = 'Cloud puffs';
+  const cloudDummy = new THREE.Object3D();
   for (let i = 0; i < cloudCount; i++) {
-    const puff = new THREE.Mesh(cloudGeometry, cloudMaterial);
     const sx = random(18, 38) * k, sy = random(5, 10) * k, sz = random(14, 28) * k;
-    puff.scale.set(sx, sy, sz);
-    puff.position.set(cx + random(-span, span), random(105, 155) * k, cz + random(-span, span));
-    puff.userData = { sx, sy, sz };
-    clouds.add(puff);
+    const puff = { x: cx + random(-span, span), y: random(105, 155) * k, z: cz + random(-span, span), sx, sy, sz };
+    cloudDummy.position.set(puff.x, puff.y, puff.z);
+    cloudDummy.scale.set(sx, sy, sz);
+    cloudDummy.updateMatrix();
+    cloudMesh.setMatrixAt(i, cloudDummy.matrix);
     puffs.push(puff);
   }
+  cloudMesh.instanceMatrix.needsUpdate = true;
+  cloudMesh.computeBoundingSphere();
+  clouds.add(cloudMesh);
   clouds.visible = false;
   scene.add(clouds);
 
@@ -60,9 +66,17 @@ export function createWeatherEffects(scene, { center = [22, 0, 0], span = 220 } 
     clouds.visible = cloud > .04;
     cloudMaterial.opacity = cloud * .58;
     cloudMaterial.color.setRGB(1 - cloud * .28, 1 - cloud * .26, 1 - cloud * .22);
-    if (clouds.visible) for (const puff of puffs) {
-      puff.position.x += wind * .08 * k * dt;
-      if (puff.position.x > cx + span) puff.position.x = cx - span;
+    if (clouds.visible) {
+      for (let i = 0; i < puffs.length; i++) {
+        const puff = puffs[i];
+        puff.x += wind * .08 * k * dt;
+        if (puff.x > cx + span) puff.x = cx - span;
+        cloudDummy.position.set(puff.x, puff.y, puff.z);
+        cloudDummy.scale.set(puff.sx, puff.sy, puff.sz);
+        cloudDummy.updateMatrix();
+        cloudMesh.setMatrixAt(i, cloudDummy.matrix);
+      }
+      cloudMesh.instanceMatrix.needsUpdate = true;
     }
 
     rain.visible = rainRate > .05;
@@ -109,5 +123,5 @@ export function createWeatherEffects(scene, { center = [22, 0, 0], span = 220 } 
     }
   }
 
-  return { update, clouds, rain, dust, cloudMaterial, rainMaterial: rain.material, dustMaterial: dust.material };
+  return { update, clouds, cloudMesh, rain, dust, cloudMaterial, rainMaterial: rain.material, dustMaterial: dust.material };
 }

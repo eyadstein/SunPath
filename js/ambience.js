@@ -5,19 +5,32 @@ function seeded(seed) {
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
 
-function makeBird() {
-  const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: .88 });
+let birdAssets = null;
+function getBirdAssets() {
+  if (birdAssets) return birdAssets;
   const wingGeo = new THREE.PlaneGeometry(.95, .4);
   wingGeo.rotateX(-Math.PI / 2);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(.18, .14, .62), material);
+  birdAssets = {
+    bodyGeo: new THREE.BoxGeometry(.18, .14, .62),
+    beakGeo: new THREE.ConeGeometry(.07, .22, 5),
+    wingGeo,
+    bodyMat: new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: .88 }),
+    beakMat: new THREE.MeshStandardMaterial({ color: 0xb29659, roughness: .8 }),
+  };
+  return birdAssets;
+}
+
+function makeBird() {
+  const { bodyGeo, beakGeo, wingGeo, bodyMat, beakMat } = getBirdAssets();
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.castShadow = true; group.add(body);
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(.07, .22, 5), new THREE.MeshStandardMaterial({ color: 0xb29659, roughness: .8 }));
+  const beak = new THREE.Mesh(beakGeo, beakMat);
   beak.rotation.x = Math.PI / 2; beak.position.z = .4; group.add(beak);
   const wings = [];
   for (const side of [-1, 1]) {
     const wing = new THREE.Group();
-    const mesh = new THREE.Mesh(wingGeo, material);
+    const mesh = new THREE.Mesh(wingGeo, bodyMat);
     mesh.position.x = side * .55;
     mesh.castShadow = true;
     wing.add(mesh);
@@ -193,6 +206,8 @@ export function createAmbience(scene, city, { birdCount = 10 } = {}) {
     }
   }
 
+  function setVisible(visible) { for (const bird of birds) bird.group.visible = !!visible; }
+
   update(0, 2);
-  return { birds, update, getTime: () => time };
+  return { birds, update, setVisible, getTime: () => time };
 }

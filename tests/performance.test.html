@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>performance and quality checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { createCity } from '../js/city.js';
+    import { createWeatherEffects } from '../js/weather-effects.js';
+    import { createAmbience } from '../js/ambience.js';
+    import { createTraffic, makeRoute } from '../js/traffic.js';
+    import { facadeDetailVisible, qualitySettings, FACADE_LOD_DISTANCE } from '../js/quality.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+
+    test('city batches facade windows and balconies into a few shared instanced meshes', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      assert(city.facadeMeshes?.length >= 4 && city.facadeMeshes.length <= 20, `unexpected facade batch count ${city.facadeMeshes?.length}`);
+      const windows = city.facadeMeshes.filter(m => m.geometry?.type === 'PlaneGeometry');
+      const windowInstances = windows.reduce((sum, m) => sum + m.count, 0);
+      const buildingWindows = city.pickables.reduce((sum, o) => sum + (o.userData.facade?.windowCount || 0), 0);
+      assert(windowInstances === buildingWindows, `batched windows ${windowInstances} != ${buildingWindows}`);
+      const balconyMeshes = city.facadeMeshes.filter(m => /balcon/i.test(m.name));
+      assert(balconyMeshes.length === 2 && balconyMeshes.every(m => m.isInstancedMesh), 'balconies should be two shared instanced batches');
+      assert(balconyMeshes.every(m => m.count > 100), 'balcony batches should hold all city balconies');
+      assert(windows.every(m => m.material && m.material.isMeshStandardMaterial), 'windows need PBR material');
+    });
+
+    test('city shares wall materials and repeated detail geometries', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const homes = city.pickables.filter(o => o.userData.building?.kind === 'home'
+        && o.geometry?.type === 'BoxGeometry' && o.geometry.parameters.height === o.userData.building.h);
+      assert(homes.length >= 2, 'expected multiple homes');
+      assert(new Set(homes.map(o => o.material.uuid)).size === 1, 'same-kind buildings should share wall material');
+      const domes = [], minarets = [], units = [];
+      scene.traverse(o => {
+        const p = o.geometry?.parameters || {};
+        if (o.geometry?.type === 'SphereGeometry' && Math.abs((p.radius ?? 0) - 4.4) < .01) domes.push(o);
+        if (o.geometry?.type === 'CylinderGeometry' && p.radiusTop === .8 && p.radiusBottom === 1.1) minarets.push(o);
+        if (o.geometry?.type === 'BoxGeometry' && p.width === 2.2 && p.height === 2.2 && p.depth === 2.5) units.push(o);
+      });
+      assert(domes.length === 3 && new Set(domes.map(o => o.geometry.uuid)).size === 1, 'mosque domes should share geometry');
+      assert(minarets.length === 3 && new Set(minarets.map(o => o.geometry.uuid)).size === 1, 'minarets should share geometry');
+      assert(units.length >= 6 && new Set(units.map(o => o.geometry.uuid)).size === 1, 'roof units should share geometry');
+      assert(new Set(units.map(o => o.material.uuid)).size <= 2, 'roof units should reuse materials');
+    });
+
+    test('birds and traffic signals reuse geometry and materials', () => {
+      const scene = new THREE.Scene();
+      const city = { geography: { center: new THREE.Vector3(), span: { width: 600, depth: 500 } } };
+      const ambience = createAmbience(scene, city, { birdCount: 10 });
+      const birdGeos = new Set(), birdMats = new Set();
+      for (const bird of ambience.birds) bird.group.traverse(o => {
+        if (o.isMesh) { birdGeos.add(o.geometry.uuid); birdMats.add(o.material.uuid); }
+      });
+      assert(birdGeos.size <= 3 && birdMats.size <= 2, `birds still duplicate assets: ${birdGeos.size} geometries, ${birdMats.size} materials`);
+      ambience.setVisible(false);
+      assert(ambience.birds.every(b => b.group.visible === false), 'low-quality toggle should hide birds');
+      ambience.setVisible(true);
+
+      const routes = [
+        { route: makeRoute([{ x: 0, z: 0 }, { x: 0, z: 400 }]), width: 12 },
+        { route: makeRoute([{ x: 0, z: 0 }, { x: 400, z: 0 }]), width: 12 },
+      ];
+      const traffic = createTraffic(scene, { routes, vehiclesPerRoute: 1 });
+      assert(traffic.signals.length === 2, `expected 2 signals, got ${traffic.signals.length}`);
+      const poleGeos = new Set(), lensGeos = new Set(), lensMats = new Set();
+      for (const signal of traffic.signals) {
+        const poles = signal.group.children.filter(o => o.isMesh && o.geometry?.type === 'CylinderGeometry');
+        poles.forEach(p => poleGeos.add(p.geometry.uuid));
+        signal.lenses.forEach(item => { lensGeos.add(item.lens.geometry.uuid); lensMats.add(item.lens.material.uuid); });
+      }
+      assert(poleGeos.size === 1 && lensGeos.size === 1, 'signal meshes should share geometry');
+      assert(lensMats.size >= 3 && lensMats.size <= 6, `signal lenses should share at most 6 state materials, got ${lensMats.size}`);
+    });
+
+    test('cloud puffs render as one instanced mesh', () => {
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.Fog(0x9db9c5, 100, 1000);
+      scene.background = new THREE.Color(0x87b8cb);
+      const effects = createWeatherEffects(scene, { center: [0, 0, 0], span: 220 });
+      const instanced = effects.clouds.children.filter(o => o.isInstancedMesh);
+      assert(instanced.length === 1 && instanced[0].count === 14, 'expected 14 cloud puffs in one InstancedMesh');
+      effects.update({ cloud: 80, wind: 10, rain: 0, dustUgM3: 0, temperature: 20 }, 1);
+      assert(effects.clouds.visible && effects.cloudMaterial.opacity > 0, 'clouds should show for cloud cover');
+      const matrixBefore = Array.from(instanced[0].instanceMatrix.array);
+      effects.update({ cloud: 80, wind: 20, rain: 0, dustUgM3: 0, temperature: 20 }, 1);
+      const matrixAfter = instanced[0].instanceMatrix.array;
+      assert(matrixBefore.some((v, i) => Math.abs(v - matrixAfter[i]) > 1e-5), 'cloud instances should drift with wind');
+      effects.update({ cloud: 0, wind: 0, rain: 0, dustUgM3: 0, temperature: 20 }, 1);
+      assert(!effects.clouds.visible, 'clouds should hide when clear');
+    });
+
+    test('quality policy sets pixel ratio, shadows and facade LOD', () => {
+      const high = qualitySettings(false, 2), capped = qualitySettings(false, 3), low = qualitySettings(true, 2);
+      assert(high.pixelRatio === 2 && high.shadows === true && high.low === false, 'high quality settings wrong');
+      assert(capped.pixelRatio === 2, 'pixel ratio should cap at 2');
+      assert(low.pixelRatio === 1 && low.shadows === false && low.low === true, 'low quality settings wrong');
+      assert(facadeDetailVisible(FACADE_LOD_DISTANCE - 1, false) === true, 'facades should show near camera');
+      assert(facadeDetailVisible(FACADE_LOD_DISTANCE + 1, false) === false, 'facades should hide far away');
+      assert(facadeDetailVisible(100, true) === false, 'low quality should hide facade detail even up close');
+      assert(facadeDetailVisible(5000, false) === false, 'overview should use the simplified LOD');
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>

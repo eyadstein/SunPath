@@ -1,0 +1,820 @@
+{
+  "readyWall": 2835,
+  "readyMarker": 9040.5,
+  "nav": {
+    "domContentLoaded": 2792.699999988079,
+    "loadEventEnd": 2796.199999988079,
+    "duration": 2796.199999988079
+  },
+  "render": {
+    "frame": 255,
+    "calls": 1254,
+    "triangles": 197418,
+    "points": 360,
+    "lines": 1811
+  },
+  "memory": {
+    "geometries": 314,
+    "textures": 6
+  },
+  "programs": 18,
+  "materials": 170,
+  "geometries": 319,
+  "meshes": 1281,
+  "instanced": 195,
+  "shadowCasters": 996,
+  "instancedList": [
+    {
+      "name": "Bridge supports",
+      "count": 333
+    },
+    {
+      "name": "Egyptian Museum windows",
+      "count": 216
+    },
+    {
+      "name": "Omar Makram Mosque windows",
+      "count": 72
+    },
+    {
+      "name": "Gezira Mosque windows",
+      "count": 60
+    },
+    {
+      "name": "El-Rahma Mosque windows",
+      "count": 78
+    },
+    {
+      "name": "Qasr el Nil Theatre windows",
+      "count": 136
+    },
+    {
+      "name": "The Nile Ritz-Carlton windows",
+      "count": 144
+    },
+    {
+      "name": "The Nile Ritz-Carlton balconies",
+      "count": 18
+    },
+    {
+      "name": "The Nile Ritz-Carlton balcony rails",
+      "count": 18
+    },
+    {
+      "name": "Steigenberger Hotel El Tahrir windows",
+      "count": 528
+    },
+    {
+      "name": "Steigenberger Hotel El Tahrir balconies",
+      "count": 180
+    },
+    {
+      "name": "Steigenberger Hotel El Tahrir balcony rails",
+      "count": 180
+    },
+    {
+      "name": "Koshary Abou Tarek windows",
+      "count": 24
+    },
+    {
+      "name": "Koshary Abou Tarek balconies",
+      "count": 8
+    },
+    {
+      "name": "Koshary Abou Tarek balcony rails",
+      "count": 8
+    },
+    {
+      "name": "Le Grillon windows",
+      "count": 64
+    },
+    {
+      "name": "Le Grillon balconies",
+      "count": 12
+    },
+    {
+      "name": "Le Grillon balcony rails",
+      "count": 12
+    },
+    {
+      "name": "Abu Khaled windows",
+      "count": 16
+    },
+    {
+      "name": "Abu Khaled balconies",
+      "count": 6
+    },
+    {
+      "name": "Abu Khaled balcony rails",
+      "count": 6
+    },
+    {
+      "name": "Al Gomhouriya windows",
+      "count": 40
+    },
+    {
+      "name": "Al Gomhouriya balconies",
+      "count": 12
+    },
+    {
+      "name": "Al Gomhouriya balcony rails",
+      "count": 12
+    },
+    {
+      "name": "Reda Macaroni windows",
+      "count": 44
+    },
+    {
+      "name": "Reda Macaroni balconies",
+      "count": 12
+    },
+    {
+      "name": "Reda Macaroni balcony rails",
+      "count": 12
+    },
+    {
+      "name": "Fasahat Somaya windows",
+      "count": 40
+    },
+    {
+      "name": "Fasahat Somaya balconies",
+      "count": 10
+    },
+    {
+      "name": "Fasahat Somaya balcony rails",
+      "count": 10
+    },
+    {
+      "name": "Zamalek Police Station windows",
+      "count": 36
+    },
+    {
+      "name": "Dokki Police Station windows",
+      "count": 90
+    },
+    {
+      "name": "Agouza Police Department windows",
+      "count": 50
+    },
+    {
+      "name": "Kasr El Dobara Church windows",
+      "count": 176
+    },
+    {
+      "name": "Mahmoud Mukhtar Museum windows",
+      "count": 20
+    },
+    {
+      "name": "Museum of Egyptian Modern Arts windows",
+      "count": 132
+    },
+    {
+      "name": "Opera Cafe windows",
+      "count": 92
+    },
+    {
+      "name": "Opera Cafe balconies",
+      "count": 16
+    },
+    {
+      "name": "Opera Cafe balcony rails",
+      "count": 16
+    },
+    {
+      "name": "Maspiro Radio & TV Building windows",
+      "count": 648
+    },
+    {
+      "name": "Foreign Ministry windows",
+      "count": 1400
+    },
+    {
+      "name": "Ministry of Interior windows",
+      "count": 432
+    },
+    {
+      "name": "Ministry of Justice windows",
+      "count": 408
+    },
+    {
+      "name": "Semiramis InterContinental windows",
+      "count": 108
+    },
+    {
+      "name": "Semiramis InterContinental balconies",
+      "count": 40
+    },
+    {
+      "name": "Semiramis InterContinental balcony rails",
+      "count": 40
+    },
+    {
+      "name": "The Shepherd Hotel windows",
+      "count": 440
+    },
+    {
+      "name": "The Shepherd Hotel balconies",
+      "count": 108
+    },
+    {
+      "name": "The Shepherd Hotel balcony rails",
+      "count": 108
+    },
+    {
+      "name": "Novotel Cairo El Borg windows",
+      "count": 600
+    },
+    {
+      "name": "Novotel Cairo El Borg balconies",
+      "count": 162
+    },
+    {
+      "name": "Novotel Cairo El Borg balcony rails",
+      "count": 162
+    },
+    {
+      "name": "Al Ahram Journal windows",
+      "count": 360
+    },
+    {
+      "name": "Al Ahram Journal balconies",
+      "count": 72
+    },
+    {
+      "name": "Al Ahram Journal balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Royal Carriages Museum windows",
+      "count": 186
+    },
+    {
+      "name": "Bab Al-Louq Vegetable Market windows",
+      "count": 320
+    },
+    {
+      "name": "Bab Al-Louq Vegetable Market balconies",
+      "count": 72
+    },
+    {
+      "name": "Bab Al-Louq Vegetable Market balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Gezira Stadium windows",
+      "count": 420
+    },
+    {
+      "name": "Al-Bustan Commercial Center windows",
+      "count": 310
+    },
+    {
+      "name": "Al-Bustan Commercial Center balconies",
+      "count": 72
+    },
+    {
+      "name": "Al-Bustan Commercial Center balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Teachers' syndicate windows",
+      "count": 30
+    },
+    {
+      "name": "Engineers Syndicate windows",
+      "count": 264
+    },
+    {
+      "name": "Al-Moallemeen Hospital windows",
+      "count": 280
+    },
+    {
+      "name": "Al-Moallemeen Hospital balconies",
+      "count": 72
+    },
+    {
+      "name": "Al-Moallemeen Hospital balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Yacoubian Building windows",
+      "count": 290
+    },
+    {
+      "name": "Yacoubian Building balconies",
+      "count": 72
+    },
+    {
+      "name": "Yacoubian Building balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Ramses Mall windows",
+      "count": 270
+    },
+    {
+      "name": "Ramses Mall balconies",
+      "count": 72
+    },
+    {
+      "name": "Ramses Mall balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Journalists Syndicate windows",
+      "count": 288
+    },
+    {
+      "name": "British Council windows",
+      "count": 260
+    },
+    {
+      "name": "British Council balconies",
+      "count": 72
+    },
+    {
+      "name": "British Council balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Palace of Arts windows",
+      "count": 240
+    },
+    {
+      "name": "Palace of Arts balconies",
+      "count": 56
+    },
+    {
+      "name": "Palace of Arts balcony rails",
+      "count": 56
+    },
+    {
+      "name": "Executive Lounge Marriott windows",
+      "count": 1050
+    },
+    {
+      "name": "Executive Lounge Marriott balconies",
+      "count": 360
+    },
+    {
+      "name": "Executive Lounge Marriott balcony rails",
+      "count": 360
+    },
+    {
+      "name": "سنترال رمسيس windows",
+      "count": 250
+    },
+    {
+      "name": "سنترال رمسيس balconies",
+      "count": 72
+    },
+    {
+      "name": "سنترال رمسيس balcony rails",
+      "count": 72
+    },
+    {
+      "name": "نقابة التجاريين بالقاهرة windows",
+      "count": 240
+    },
+    {
+      "name": "نقابة التجاريين بالقاهرة balconies",
+      "count": 64
+    },
+    {
+      "name": "نقابة التجاريين بالقاهرة balcony rails",
+      "count": 64
+    },
+    {
+      "name": "cairo view hostel windows",
+      "count": 200
+    },
+    {
+      "name": "cairo view hostel balconies",
+      "count": 48
+    },
+    {
+      "name": "cairo view hostel balcony rails",
+      "count": 48
+    },
+    {
+      "name": "Vent windows",
+      "count": 230
+    },
+    {
+      "name": "Vent balconies",
+      "count": 56
+    },
+    {
+      "name": "Vent balcony rails",
+      "count": 56
+    },
+    {
+      "name": "Museum of Egyptian Modern Art windows",
+      "count": 126
+    },
+    {
+      "name": "Al Ahly Bank windows",
+      "count": 240
+    },
+    {
+      "name": "Miami cinema windows",
+      "count": 220
+    },
+    {
+      "name": "Miami cinema balconies",
+      "count": 72
+    },
+    {
+      "name": "Miami cinema balcony rails",
+      "count": 72
+    },
+    {
+      "name": "NSGB windows",
+      "count": 240
+    },
+    {
+      "name": "National Bank windows",
+      "count": 228
+    },
+    {
+      "name": "شارع شقة الزاهرة windows",
+      "count": 280
+    },
+    {
+      "name": "شارع شقة الزاهرة balconies",
+      "count": 72
+    },
+    {
+      "name": "شارع شقة الزاهرة balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Cinnabon windows",
+      "count": 76
+    },
+    {
+      "name": "Cinnabon balconies",
+      "count": 20
+    },
+    {
+      "name": "Cinnabon balcony rails",
+      "count": 20
+    },
+    {
+      "name": "The Prince Amr Ibrahim Palace windows",
+      "count": 200
+    },
+    {
+      "name": "The Prince Amr Ibrahim Palace balconies",
+      "count": 48
+    },
+    {
+      "name": "The Prince Amr Ibrahim Palace balcony rails",
+      "count": 48
+    },
+    {
+      "name": "Embassy of Argentina windows",
+      "count": 200
+    },
+    {
+      "name": "Embassy of Argentina balconies",
+      "count": 48
+    },
+    {
+      "name": "Embassy of Argentina balcony rails",
+      "count": 48
+    },
+    {
+      "name": "Valencia windows",
+      "count": 154
+    },
+    {
+      "name": "Valencia balconies",
+      "count": 72
+    },
+    {
+      "name": "Valencia balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Sofitel Al-Gezirah Cairo windows",
+      "count": 744
+    },
+    {
+      "name": "Sofitel Al-Gezirah Cairo balconies",
+      "count": 360
+    },
+    {
+      "name": "Sofitel Al-Gezirah Cairo balcony rails",
+      "count": 360
+    },
+    {
+      "name": "Abdel Hamid El Shawarbi Pasha Building windows",
+      "count": 120
+    },
+    {
+      "name": "Abdel Hamid El Shawarbi Pasha Building balconies",
+      "count": 56
+    },
+    {
+      "name": "Abdel Hamid El Shawarbi Pasha Building balcony rails",
+      "count": 56
+    },
+    {
+      "name": "Gezira Club Administration Offices windows",
+      "count": 220
+    },
+    {
+      "name": "Gezira Club Administration Offices balconies",
+      "count": 72
+    },
+    {
+      "name": "Gezira Club Administration Offices balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Fouda Tower windows",
+      "count": 1372
+    },
+    {
+      "name": "Institute for Arabic Music windows",
+      "count": 180
+    },
+    {
+      "name": "Institute for Arabic Music balconies",
+      "count": 80
+    },
+    {
+      "name": "Institute for Arabic Music balcony rails",
+      "count": 80
+    },
+    {
+      "name": "Mayfair Hotel windows",
+      "count": 320
+    },
+    {
+      "name": "Mayfair Hotel balconies",
+      "count": 180
+    },
+    {
+      "name": "Mayfair Hotel balcony rails",
+      "count": 180
+    },
+    {
+      "name": "Ministry of Social Affairs windows",
+      "count": 252
+    },
+    {
+      "name": "Post Office windows",
+      "count": 170
+    },
+    {
+      "name": "Post Office balconies",
+      "count": 48
+    },
+    {
+      "name": "Post Office balcony rails",
+      "count": 48
+    },
+    {
+      "name": "Embassy of Uruguay windows",
+      "count": 170
+    },
+    {
+      "name": "Embassy of Uruguay balconies",
+      "count": 72
+    },
+    {
+      "name": "Embassy of Uruguay balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Odeon windows",
+      "count": 320
+    },
+    {
+      "name": "Odeon balconies",
+      "count": 108
+    },
+    {
+      "name": "Odeon balcony rails",
+      "count": 108
+    },
+    {
+      "name": "Hotel Osiris windows",
+      "count": 220
+    },
+    {
+      "name": "Hotel Osiris balconies",
+      "count": 108
+    },
+    {
+      "name": "Hotel Osiris balcony rails",
+      "count": 108
+    },
+    {
+      "name": "Lehnert & Landrock windows",
+      "count": 238
+    },
+    {
+      "name": "Lehnert & Landrock balconies",
+      "count": 72
+    },
+    {
+      "name": "Lehnert & Landrock balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Cinema Radio windows",
+      "count": 160
+    },
+    {
+      "name": "Cinema Radio balconies",
+      "count": 72
+    },
+    {
+      "name": "Cinema Radio balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Embassy of Denmark windows",
+      "count": 170
+    },
+    {
+      "name": "Embassy of Denmark balconies",
+      "count": 72
+    },
+    {
+      "name": "Embassy of Denmark balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Arabic Investment Bank windows",
+      "count": 180
+    },
+    {
+      "name": "Zamalek Residence windows",
+      "count": 160
+    },
+    {
+      "name": "Zamalek Residence balconies",
+      "count": 72
+    },
+    {
+      "name": "Zamalek Residence balcony rails",
+      "count": 72
+    },
+    {
+      "name": "Crafted Home كرافتيد هوم windows",
+      "count": 64
+    },
+    {
+      "name": "Crafted Home كرافتيد هوم balconies",
+      "count": 16
+    },
+    {
+      "name": "Crafted Home كرافتيد هوم balcony rails",
+      "count": 16
+    },
+    {
+      "name": "cecilia windows",
+      "count": 150
+    },
+    {
+      "name": "cecilia balconies",
+      "count": 64
+    },
+    {
+      "name": "cecilia balcony rails",
+      "count": 64
+    },
+    {
+      "name": "Union Building windows",
+      "count": 390
+    },
+    {
+      "name": "Union Building balconies",
+      "count": 224
+    },
+    {
+      "name": "Union Building balcony rails",
+      "count": 224
+    },
+    {
+      "name": "Lawyers Syndicate windows",
+      "count": 168
+    },
+    {
+      "name": "Egyptian Diplomatic Club windows",
+      "count": 150
+    },
+    {
+      "name": "Egyptian Diplomatic Club balconies",
+      "count": 64
+    },
+    {
+      "name": "Egyptian Diplomatic Club balcony rails",
+      "count": 64
+    },
+    {
+      "name": "Tonsy Hotel windows",
+      "count": 240
+    },
+    {
+      "name": "Tonsy Hotel balconies",
+      "count": 126
+    },
+    {
+      "name": "Tonsy Hotel balcony rails",
+      "count": 126
+    },
+    {
+      "name": "Ministry of Communications and Information windows",
+      "count": 144
+    },
+    {
+      "name": "Ministry of Communications and Information balconies",
+      "count": 48
+    },
+    {
+      "name": "Ministry of Communications and Information balcony rails",
+      "count": 48
+    },
+    {
+      "name": "indiana Hôtel windows",
+      "count": 260
+    },
+    {
+      "name": "indiana Hôtel balconies",
+      "count": 144
+    },
+    {
+      "name": "indiana Hôtel balcony rails",
+      "count": 144
+    },
+    {
+      "name": "Dokki Fire Station windows",
+      "count": 60
+    },
+    {
+      "name": "Downtown Fire Station windows",
+      "count": 60
+    },
+    {
+      "name": "Gezira Water Works windows",
+      "count": 32
+    },
+    {
+      "name": "Garden City Water Station windows",
+      "count": 32
+    },
+    {
+      "name": "Gezira Electricity Substation windows",
+      "count": 32
+    },
+    {
+      "name": "Downtown Electricity Substation windows",
+      "count": 32
+    },
+    {
+      "name": "Cairo Solar Pilot windows",
+      "count": 132
+    },
+    {
+      "name": "Mesh",
+      "count": 60
+    },
+    {
+      "name": "Mesh",
+      "count": 60
+    },
+    {
+      "name": "Palm trunks",
+      "count": 9
+    },
+    {
+      "name": "Palm fronds",
+      "count": 63
+    },
+    {
+      "name": "Mesh",
+      "count": 46
+    },
+    {
+      "name": "Mesh",
+      "count": 46
+    }
+  ],
+  "heap": {
+    "used": 28946323,
+    "total": 54468375,
+    "limit": 4395630592
+  },
+  "fps": 120,
+  "frames": 480,
+  "elapsedMs": 4002,
+  "cameraDistance": 3129,
+  "pixelRatio": 1,
+  "shadowMap": true,
+  "shadowSize": null
+}

@@ -22,9 +22,7 @@ const geoCache = new Map();
 const matCache = new Map();
 const geometry = key => {
   if (!geoCache.has(key)) {
-    const geo = key === 'window' ? new THREE.PlaneGeometry(1, 1)
-      : key === 'slab' ? new THREE.BoxGeometry(1, 1, 1)
-      : new THREE.BoxGeometry(1, 1, 1);
+    const geo = key === 'window' ? new THREE.PlaneGeometry(1, 1) : new THREE.BoxGeometry(1, 1, 1);
     geoCache.set(key, geo);
   }
   return geoCache.get(key);
@@ -43,99 +41,120 @@ function windowMaterial(kind, detailColor) {
   });
 }
 
-export function addFacade(body, data, detailColor) {
-  const profile = PROFILES[data.kind] || FALLBACK;
-  const { w, d, h } = data;
-  const colsX = Math.max(1, Math.min(18, Math.floor(w / profile.bayX)));
-  const colsZ = Math.max(1, Math.min(18, Math.floor(d / profile.bayZ)));
-  const rows = Math.max(1, Math.floor((h - 1.5) / profile.floor));
-  const y0 = -h / 2 + Math.min(2.0, Math.max(1.1, h * .28));
-  const winW = Math.min(profile.winW, (w / colsX) * .72);
-  const winH = Math.min(profile.winH, profile.floor * .68);
-  const dummy = new THREE.Object3D();
+// Collects facade instances across the whole city, then builds one InstancedMesh
+// per window material plus shared balcony slab/rail batches.
+export function createFacadeBatch() {
+  const windowBatches = new Map();
+  const slabs = [], rails = [];
+  const dummy = new THREE.Object3D(), worldMatrix = new THREE.Matrix4();
 
-  const sides = [
-    { count: colsX, side: 1, rot: 0 },
-    { count: colsX, side: -1, rot: Math.PI },
-    { count: colsZ, side: 1, rot: Math.PI / 2 },
-    { count: colsZ, side: -1, rot: -Math.PI / 2 },
-  ];
-  const windowCount = (colsX * 2 + colsZ * 2) * rows;
-  const windows = new THREE.InstancedMesh(geometry('window'), windowMaterial(data.kind, detailColor), windowCount);
-  windows.name = `${data.name} windows`;
-  let n = 0;
-  for (let row = 0; row < rows; row++) {
-    const y = y0 + row * profile.floor;
-    if (y > h / 2 - .6) continue;
-    for (const cfg of sides) {
-      for (let col = 0; col < cfg.count; col++) {
-        if (cfg.rot === 0 || cfg.rot === Math.PI) {
-          dummy.position.set(-w / 2 + (col + .5) * w / cfg.count, y, cfg.side * (d / 2 + .045));
-        } else {
-          dummy.position.set(cfg.side * (w / 2 + .045), y, -d / 2 + (col + .5) * d / cfg.count);
-        }
-        dummy.rotation.set(0, cfg.rot, 0);
-        dummy.scale.set(winW, winH, 1);
-        dummy.updateMatrix();
-        windows.setMatrixAt(n++, dummy.matrix);
-      }
-    }
-  }
-  windows.count = n;
-  windows.instanceMatrix.needsUpdate = true;
-  windows.castShadow = false;
-  body.add(windows);
+  function add(body, data, detailColor) {
+    const profile = PROFILES[data.kind] || FALLBACK;
+    const { w, d, h } = data;
+    const colsX = Math.max(1, Math.min(18, Math.floor(w / profile.bayX)));
+    const colsZ = Math.max(1, Math.min(18, Math.floor(d / profile.bayZ)));
+    const rows = Math.max(1, Math.floor((h - 1.5) / profile.floor));
+    const y0 = -h / 2 + Math.min(2.0, Math.max(1.1, h * .28));
+    const winW = Math.min(profile.winW, (w / colsX) * .72);
+    const winH = Math.min(profile.winH, profile.floor * .68);
+    const key = `${data.kind}:${detailColor}`;
+    if (!windowBatches.has(key)) windowBatches.set(key, { kind: data.kind, detailColor, matrices: [] });
+    const batch = windowBatches.get(key);
 
-  let balconyCount = 0;
-  if (profile.balcony && rows >= 2) {
-    const step = colsX > 10 ? 2 : 1;
-    const cols = Math.ceil(colsX / step);
-    const balconyRows = rows - 1;
-    balconyCount = cols * balconyRows * 2;
-    const slabGeo = geometry('slab');
-    const railGeo = geometry('rail');
-    const slabMat = material('balcony-slab', () => new THREE.MeshStandardMaterial({
-      color: 0xa29a8b, roughness: .86, metalness: .03,
-    }));
-    const railMat = material('balcony-rail', () => new THREE.MeshStandardMaterial({
-      color: 0x5a6f72, roughness: .32, metalness: .55,
-    }));
-    const slabs = new THREE.InstancedMesh(slabGeo, slabMat, balconyCount);
-    const rails = new THREE.InstancedMesh(railGeo, railMat, balconyCount);
-    slabs.name = `${data.name} balconies`;
-    rails.name = `${data.name} balcony rails`;
-    const bayW = w / colsX;
-    const slabW = Math.min(2.7, bayW * .82);
-    const depth = .95;
-    let b = 0;
-    for (let row = 1; row < rows; row++) {
-      const y = -h / 2 + 1.0 + row * profile.floor;
-      for (let col = 0; col < colsX; col += step) {
-        const x = -w / 2 + (col + .5) * bayW;
-        for (const side of [1, -1]) {
-          const z = side * (d / 2 + depth / 2);
-          dummy.position.set(x, y, z);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(slabW, .14, depth);
+    const sides = [
+      { count: colsX, side: 1, rot: 0 },
+      { count: colsX, side: -1, rot: Math.PI },
+      { count: colsZ, side: 1, rot: Math.PI / 2 },
+      { count: colsZ, side: -1, rot: -Math.PI / 2 },
+    ];
+    body.updateMatrix();
+    let n = 0;
+    for (let row = 0; row < rows; row++) {
+      const y = y0 + row * profile.floor;
+      if (y > h / 2 - .6) continue;
+      for (const cfg of sides) {
+        for (let col = 0; col < cfg.count; col++) {
+          if (cfg.rot === 0 || cfg.rot === Math.PI) {
+            dummy.position.set(-w / 2 + (col + .5) * w / cfg.count, y, cfg.side * (d / 2 + .045));
+          } else {
+            dummy.position.set(cfg.side * (w / 2 + .045), y, -d / 2 + (col + .5) * d / cfg.count);
+          }
+          dummy.rotation.set(0, cfg.rot, 0);
+          dummy.scale.set(winW, winH, 1);
           dummy.updateMatrix();
-          slabs.setMatrixAt(b, dummy.matrix);
-          dummy.position.set(x, y + .45, side * (d / 2 + depth - .06));
-          dummy.scale.set(slabW, .72, .07);
-          dummy.updateMatrix();
-          rails.setMatrixAt(b, dummy.matrix);
-          b++;
+          batch.matrices.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+          n++;
         }
       }
     }
-    slabs.count = rails.count = b;
-    slabs.castShadow = rails.castShadow = true;
-    slabs.instanceMatrix.needsUpdate = rails.instanceMatrix.needsUpdate = true;
-    body.add(slabs, rails);
+
+    let balconyCount = 0;
+    if (profile.balcony && rows >= 2) {
+      const step = colsX > 10 ? 2 : 1;
+      const cols = Math.ceil(colsX / step);
+      const balconyRows = rows - 1;
+      balconyCount = cols * balconyRows * 2;
+      const bayW = w / colsX;
+      const slabW = Math.min(2.7, bayW * .82);
+      const depth = .95;
+      for (let row = 1; row < rows; row++) {
+        const y = -h / 2 + 1.0 + row * profile.floor;
+        for (let col = 0; col < colsX; col += step) {
+          const x = -w / 2 + (col + .5) * bayW;
+          for (const side of [1, -1]) {
+            dummy.position.set(x, y, side * (d / 2 + depth / 2));
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.set(slabW, .14, depth);
+            dummy.updateMatrix();
+            slabs.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+            dummy.position.set(x, y + .45, side * (d / 2 + depth - .06));
+            dummy.scale.set(slabW, .72, .07);
+            dummy.updateMatrix();
+            rails.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+          }
+        }
+      }
+    }
+
+    body.userData.facade = {
+      profile: data.kind in PROFILES ? data.kind : 'office', sides: 4,
+      windowCount: n, balconyCount, rows,
+    };
+    return body.userData.facade;
   }
 
-  body.userData.facade = {
-    profile: data.kind in PROFILES ? data.kind : 'office', sides: 4,
-    windowCount: n, balconyCount, rows,
-  };
-  return body.userData.facade;
+  function build(scene) {
+    const meshes = [];
+    for (const { kind, detailColor, matrices } of windowBatches.values()) {
+      const windows = new THREE.InstancedMesh(geometry('window'), windowMaterial(kind, detailColor), matrices.length);
+      windows.name = `Facade windows (${kind})`;
+      matrices.forEach((m, i) => windows.setMatrixAt(i, m));
+      windows.instanceMatrix.needsUpdate = true;
+      windows.castShadow = false;
+      windows.computeBoundingSphere();
+      scene.add(windows); meshes.push(windows);
+    }
+    if (slabs.length) {
+      const slabMat = material('balcony-slab', () => new THREE.MeshStandardMaterial({
+        color: 0xa29a8b, roughness: .86, metalness: .03,
+      }));
+      const railMat = material('balcony-rail', () => new THREE.MeshStandardMaterial({
+        color: 0x5a6f72, roughness: .32, metalness: .55,
+      }));
+      const slabMesh = new THREE.InstancedMesh(geometry('slab'), slabMat, slabs.length);
+      const railMesh = new THREE.InstancedMesh(geometry('rail'), railMat, rails.length);
+      slabMesh.name = 'Facade balconies'; railMesh.name = 'Facade balcony rails';
+      slabs.forEach((m, i) => slabMesh.setMatrixAt(i, m));
+      rails.forEach((m, i) => railMesh.setMatrixAt(i, m));
+      slabMesh.count = slabs.length; railMesh.count = rails.length;
+      slabMesh.castShadow = railMesh.castShadow = true;
+      slabMesh.instanceMatrix.needsUpdate = railMesh.instanceMatrix.needsUpdate = true;
+      slabMesh.computeBoundingSphere(); railMesh.computeBoundingSphere();
+      scene.add(slabMesh, railMesh);
+      meshes.push(slabMesh, railMesh);
+    }
+    return meshes;
+  }
+
+  return { add, build };
 }
