@@ -211,6 +211,23 @@
       assert(panels.getStats(infos[0]).count === 0, `drag placed ${panels.getStats(infos[0]).count} panels`);
     });
 
+    // Phase 1: hover shows the recovered roof slot grid and leaving hides it.
+    test('Phase 1 hover shows roof slot grid', () => {
+      const { scene, city, infos } = simpleCity(1);
+      const camera = new THREE.PerspectiveCamera(45, 800 / 600, .1, 1000);
+      const { canvas } = setupPanels(scene, city, camera);
+      const p = infos[0].roof.getWorldPosition(new THREE.Vector3());
+      camera.position.set(p.x, p.y + 25, p.z + 18); camera.lookAt(p); camera.updateMatrixWorld();
+      const pt = screenPoint(camera, canvas, p);
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId: 1 }));
+      const grid = [...scene.children].find(o => o.userData.slotGrid);
+      assert(grid, 'no slot grid was created');
+      assert(grid.visible, 'slot grid is not visible on roof hover');
+      assert(grid.geometry.attributes.position.count >= 8, 'slot grid has no slot outlines');
+      canvas.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true, pointerId: 1 }));
+      assert(!grid.visible, 'slot grid stayed visible after pointer leave');
+    });
+
     const failed = out.filter(line => line.startsWith('FAIL'));
     document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
   </script>

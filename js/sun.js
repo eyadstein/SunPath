@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 export const CAIRO = { latitude: 30.0444, longitude: 31.2357 };
 const RAD = Math.PI / 180;
+const SKY_DAY = new THREE.Color(0x87ceeb);
+const SKY_DUSK = new THREE.Color(0xf4a261);
+const SKY_NIGHT = new THREE.Color(0x0b1d3a);
+const LIGHT_LOW = new THREE.Color(0xffa860); // low sun shines through more air
+const LIGHT_HIGH = new THREE.Color(0xfff6e5);
 /** Deterministic local-solar-clock geometry; it is not a replacement for a site survey. */
 export function sunPosition(month, hour, latitude = CAIRO.latitude, dayOfMonth = 15) {
   const monthStarts = [0,31,59,90,120,151,181,212,243,273,304,334];
@@ -24,10 +29,16 @@ export function daylightHours(month, dayOfMonth = 15, latitude = CAIRO.latitude)
   return 2 * Math.acos(argument) / RAD / 15;
 }
 export function createSun(scene, nightLights = []) {
-  const direction = new THREE.Vector3(), light = new THREE.DirectionalLight(0xffe0a5, 3.2);
+  const direction = new THREE.Vector3(), light = new THREE.DirectionalLight(LIGHT_HIGH, 3.2);
   light.castShadow = true; light.shadow.mapSize.set(2048,2048);
-  Object.assign(light.shadow.camera, { left:-115, right:115, top:115, bottom:-115, near:1, far:310 });
-  scene.add(light, new THREE.HemisphereLight(0x8dc4d9,0x332317,1.35), new THREE.AmbientLight(0xffffff, .28));
+  Object.assign(light.shadow.camera, { left:-130, right:130, top:130, bottom:-130, near:1, far:340 });
+  light.shadow.camera.updateProjectionMatrix();
+  // Origin task4 tuning: bias removes shadow acne, normalBias keeps grazing faces lit.
+  light.shadow.bias = -0.0005;
+  light.shadow.normalBias = 0.05;
+  const hemi = new THREE.HemisphereLight(0x8dc4d9,0x332317,1.35);
+  const ambient = new THREE.AmbientLight(0xffffff,.28);
+  scene.add(light, hemi, ambient);
   const sun = new THREE.Mesh(new THREE.SphereGeometry(2.5,20,20),new THREE.MeshBasicMaterial({color:0xfff1bf})); scene.add(sun);
   const moon = new THREE.Mesh(new THREE.SphereGeometry(2.1,18,14),new THREE.MeshStandardMaterial({color:0xdce6ed,emissive:0x26323d,roughness:.75})); scene.add(moon);
   const starPositions = new Float32Array(360 * 3);
@@ -39,10 +50,16 @@ export function createSun(scene, nightLights = []) {
   return { update(month,hour,dayOfMonth=15) { position=sunPosition(month,hour,CAIRO.latitude,dayOfMonth); const alt=position.altitude;
       direction.set(Math.sin(position.azimuth)*Math.cos(alt),Math.sin(alt),-Math.cos(position.azimuth)*Math.cos(alt)).normalize();
       light.position.copy(direction).multiplyScalar(180); sun.position.copy(direction).multiplyScalar(170);
-      const daylight=THREE.MathUtils.smoothstep(position.altitude,-.12,.2); light.intensity=3.2*daylight; sun.visible=position.altitude>-.08;
+      const altDeg = alt / RAD;
+      const daylight=THREE.MathUtils.smoothstep(position.altitude,-.12,.2);
+      light.intensity=3.2*daylight; sun.visible=position.altitude>-.08;
+      light.color.lerpColors(LIGHT_LOW,LIGHT_HIGH,THREE.MathUtils.clamp(altDeg/30,0,1));
       moon.position.copy(direction).multiplyScalar(-165);moon.visible=position.altitude<.12;
       const darkness=1-daylight;moonLight.position.copy(moon.position);moonLight.intensity=.55*darkness;stars.material.opacity=darkness*.9;
       for(const item of nightLights){if(item.isLight)item.intensity=darkness*1.8;else if(item.material?.emissive)item.material.emissive.setHex(darkness>.2?0x9a5a10:0x100800);}
-      scene.background?.setHSL(.56,.36,.11+daylight*.37); if (scene.fog) scene.fog.color.copy(scene.background);
+      // Origin sky blending: night -> dusk at the horizon -> blue daylight.
+      if (altDeg < 0) scene.background?.lerpColors(SKY_DUSK,SKY_NIGHT,THREE.MathUtils.clamp(-altDeg/6,0,1));
+      else scene.background?.lerpColors(SKY_DUSK,SKY_DAY,THREE.MathUtils.clamp(altDeg/15,0,1));
+      if (scene.fog) scene.fog.color.copy(scene.background);
     }, getDirection:()=>direction, getPosition:()=>position };
 }
