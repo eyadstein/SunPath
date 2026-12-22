@@ -26,6 +26,12 @@ The scene is an approximate, low-detail central-Cairo context: Nile corridor, br
 
 Three.js r170 loads from jsDelivr; Open-Meteo supplies optional current weather and requires attribution. PVGIS and NREL research references are listed in [docs/data-sources.md](docs/data-sources.md). No extra package installation is required. The city is procedural and uses instancing for repeated facade windows and trees.
 
+## Controls
+
+- Left drag: rotate · Right drag: pan · Wheel: zoom
+- Click a rooftop: place a panel
+- Hour / Month sliders: move the sun · Pause/Play: stop or resume time
+
 ## Project files
 
 - `index.html`, `css/style.css` — product interface
@@ -39,3 +45,7 @@ Three.js r170 loads from jsDelivr; Open-Meteo supplies optional current weather 
 ## Next validation milestone
 
 Replace the annual yield baseline with a cached PVGIS hourly series for each selected tilt/aspect; validate the obstacle model using licensed footprints and heights; add a real roof suitability checklist; and test energy and payback against measured installations and the user’s tariff structure.
+
+## Textures
+
+`textures/sand.png` is generated procedurally with a short PowerShell script (random noise on a sand-coloured base). It is our own work, with no external source and no licence restrictions. It is not currently referenced by the redesigned scene.
