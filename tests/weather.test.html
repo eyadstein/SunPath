@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>weather.js checks</title>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import {
+      PRESETS, presetWeather, loadingWeather, unavailableWeather, weatherFromDay, weatherFromLive,
+      weatherSummary, weatherForPhysics, dustAttenuation, dateStringForDay, cairoNow, selectedTimeLabel,
+    } from '../js/weather.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+    const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
+
+    test('presets carry labelled source, time and units', () => {
+      const s = presetWeather('rain', '21 Jun 2026 12:00');
+      assert(s.kind === 'preset' && /preset/i.test(s.description), 'preset not labelled');
+      assert(s.rain === 3 && s.cloud === 90 && s.units.rain === 'mm/h' && s.units.temperature === '°C', 'units/values wrong');
+      assert(s.time === '21 Jun 2026 12:00' && s.source === 'SunPath scenario', 'source/time wrong');
+    });
+
+    test('every preset mode parses', () => {
+      for (const mode of Object.keys(PRESETS)) {
+        const s = presetWeather(mode, 't');
+        assert(!s.unavailable && s.kind === 'preset', `${mode} failed`);
+      }
+      assert(presetWeather('nope', 't').unavailable, 'unknown preset should be unavailable');
+    });
+
+    const dayPayload = {
+      ok: true, kind: 'historical', date: '2026-06-21', timezone: 'Africa/Cairo',
+      hourly: Array.from({ length: 24 }, (_, i) => ({
+        time: `2026-06-21T${String(i).padStart(2, '0')}:00`,
+        temperature: 20 + i, cloud: i, wind: 5, rain: i === 18 ? 2.5 : 0, dust: i === 18 ? null : 40,
+      })),
+    };
+
+    test('historical day maps selected hour to the right row', () => {
+      const s = weatherFromDay(dayPayload, 12, '21 Jun 2026 12:00', '2026-12-22');
+      assert(s.kind === 'historical' && s.label === 'Historical', 'kind wrong');
+      assert(s.temperature === 32 && s.cloud === 12 && s.rain === 0, 'row values wrong');
+      assert(s.dustUgM3 === 40 && s.dustAvailable === true, 'dust wrong');
+      assert(s.time === '2026-06-21T12:00' && s.timezone === 'Africa/Cairo', 'time wrong');
+    });
+
+    test('rain row and missing dust are handled', () => {
+      const s = weatherFromDay(dayPayload, 18, '21 Jun 2026 18:00', '2026-12-22');
+      assert(s.rain === 2.5 && s.dustAvailable === false && s.dustUgM3 === 0, 'rain/missing dust wrong');
+      assert(weatherSummary(s).icon === '🌧', 'rain icon wrong');
+    });
+
+    test('forecast payload is labelled forecast, not historical/live', () => {
+      const payload = { ...dayPayload, kind: 'forecast', date: '2026-12-25' };
+      const s = weatherFromDay(payload, 12, '25 Dec 2026 12:00', '2026-12-22');
+      assert(s.kind === 'forecast' && s.label === 'Forecast', 'forecast kind wrong');
+      const meta = weatherSummary(s).metaText;
+      assert(/Forecast \(forecast\)/.test(meta) && /Open-Meteo/.test(meta) && /km\/h/.test(meta) && /mm\/h/.test(meta), `meta missing labels/units: ${meta}`);
+    });
+
+    test('incomplete or non-finite data is rejected, never zero-filled', () => {
+      assert(weatherFromDay({ hourly: [] }, 12, 't', '2026-12-22') === null, 'empty accepted');
+      assert(weatherFromDay({ hourly: [{ temperature: 20, cloud: 0, wind: 1, rain: NaN }] }, 12, 't', '2026-12-22') === null, 'NaN accepted');
+      assert(weatherFromLive({ current: { temperature: null, cloud: 0, wind: 0, rain: 0 } }, 't', '2026-12-22') === null, 'live null accepted');
+    });
+
+    test('live payload labelled live with time and units', () => {
+      const s = weatherFromLive({
+        current: { time: '2026-12-22T09:15', temperature: 12, cloud: 19, wind: 0.5, rain: 0, dust: 11 },
+        timezone: 'Africa/Cairo',
+      }, '22 Dec 2026 09:15', '2026-12-22');
+      assert(s.kind === 'live' && s.label === 'Live', 'live label wrong');
+      const summary = weatherSummary(s);
+      assert(/Live \(live\)/.test(summary.metaText) && /12\.0 °C/.test(summary.tempText), 'summary wrong');
+      assert(/dust 11 µg\/m³/.test(summary.metaText), 'dust unit missing');
+    });
+
+    test('unavailable fallback is explicit and uses STC baseline only', () => {
+      const s = unavailableWeather('Open-Meteo unreachable (offline or blocked)', '21 Jun 2026 12:00');
+      assert(s.unavailable && s.kind === 'estimated', 'not unavailable');
+      const summary = weatherSummary(s);
+      assert(summary.tempText === 'Weather unavailable', 'title wrong');
+      assert(/not observed/.test(summary.metaText) && /STC baseline/.test(summary.metaText), `fallback not explicit: ${summary.metaText}`);
+      const physics = weatherForPhysics(s);
+      assert(physics.unavailable && physics.cloud === 0 && physics.dust === 0 && physics.temperature === 25, 'fallback physics wrong');
+    });
+
+    test('loading state is labelled, not a fake observation', () => {
+      const summary = weatherSummary(loadingWeather('Testing', 'time'));
+      assert(summary.tempText === 'Loading weather…' && summary.icon === '◌', 'loading summary wrong');
+    });
+
+    test('dust attenuation is bounded and zero for missing dust', () => {
+      assert(dustAttenuation(0) === 0 && dustAttenuation(null) === 0 && dustAttenuation(NaN) === 0, 'zero handling');
+      assert(near(dustAttenuation(500), 500 / 1800), 'linear region');
+      assert(near(dustAttenuation(9999), .35), 'cap');
+      const physics = weatherForPhysics(presetWeather('dust', 't'));
+      assert(near(physics.dust, 500 / 1800), 'physics dust missing');
+    });
+
+    test('dates map day-of-year to the selected year', () => {
+      assert(dateStringForDay(1, 2026) === '2026-01-01', 'day 1 wrong');
+      assert(dateStringForDay(172, 2026) === '2026-06-21', `day 172 wrong: ${dateStringForDay(172, 2026)}`);
+      assert(dateStringForDay(365, 2026) === '2026-12-31', 'day 365 wrong');
+    });
+
+    test('Cairo time and label use Africa/Cairo', () => {
+      const now = cairoNow(new Date('2026-12-22T07:15:00Z'));
+      assert(now.date === '2026-12-22' && now.hour === 9 && now.minute === 15, `cairoNow wrong: ${JSON.stringify(now)}`);
+      assert(selectedTimeLabel(6, 21, 12, 2026) === '21 Jun 2026 12:00', 'time label wrong');
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + (failed.length ? `\n\n${failed.length} FAILED` : '\n\nALL PASS');
+  </script>
+</body>
+</html>

@@ -15,13 +15,13 @@ Resume rule: read this file, check `git status`, run the tests for the next pend
 - [x] Tests: `tests/panels.test.html` 8/8 PASS, `tests/sun.test.html` 8/8 PASS; browser check grid visible (384 segments), night `#0b1d3a`, shadow bias -0.0005 / normalBias 0.05; screenshot `docs/audit/phase1-hover-slot-grid.png`; commit/push.
 
 ## Phase 2: honest weather and data
-- [ ] B8: weather card updates in every mode.
-- [ ] B9: never apply today's live weather to another simulated date; fetch forecast/historical for the selected date via server proxy or report unavailable.
-- [ ] B10: rain/dust/cloud weather visuals in the scene.
-- [ ] B14: annual/finance clearly tied to installed panels vs potential.
-- [ ] Labels include source kind (live/forecast/historical/preset/estimated), timestamp/date, units; offline/API failure handles without made-up values.
-- [ ] Cloud/temp/dust/rain/wind affect scene and sourced power.
-- [ ] Tests + browser + screenshots + commit/push.
+- [x] B8: weather card updates in every mode; presets and dated/live data update card immediately.
+- [x] B9: `shouldUseLive` requires today in `Africa/Cairo` and within 45 min of now; other dates fetch archive/forecast via `/api/weather` or show unavailable; stale live responses cannot overwrite a later selection.
+- [x] B10: cloud puffs, rain streaks, dust particles, fog/background tint and sun dimming added (`js/weather-effects.js`, `js/sun.js`).
+- [x] B14: annual/finance labels use installed kWp when panels exist, otherwise potential kWp (`js/ui.js`).
+- [x] Labels include source kind (live/forecast/historical/preset/estimated), timestamp/date, timezone, units; offline/API failure shows unavailable + estimated STC baseline ("not observed"), never made-up observations.
+- [x] Cloud/temp/dust/rain/wind affect scene and power model; rain reduces soiling once per day.
+- [x] Tests: `tests/weather.test.html` 12/12 PASS, `tests/panels.test.html` 8/8 PASS, `tests/sun.test.html` 8/8 PASS; browser integration 26/26 PASS (historical/live/forecast date guard, delayed-live race, offline fallback, presets, installed-vs-potential finance, rain cleaning); server endpoint checks: live/historical/forecast 200, far-future 422, bad date/coords 400. Screenshots `docs/audit/phase2-historical-weather.png`, `phase2-installed-finance.png`, `phase2-weather-rain.png`, `phase2-weather-dust.png`; `docs/data-sources.md` updated; commit/push.
 
 ## Phase 3: geography and layout
 - [ ] Real lat/lon coordinate system based on OpenStreetMap with attribution (OSM ODbL).

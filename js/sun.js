@@ -47,13 +47,18 @@ export function createSun(scene, nightLights = []) {
   const stars=new THREE.Points(starGeometry,new THREE.PointsMaterial({color:0xe8efff,size:1.15,transparent:true,opacity:0,depthWrite:false}));scene.add(stars);
   const moonLight=new THREE.DirectionalLight(0x8299c2,0);scene.add(moonLight);
   let position = sunPosition(6,12);
-  return { update(month,hour,dayOfMonth=15) { position=sunPosition(month,hour,CAIRO.latitude,dayOfMonth); const alt=position.altitude;
+  return { update(month,hour,dayOfMonth=15,weather={}) { position=sunPosition(month,hour,CAIRO.latitude,dayOfMonth); const alt=position.altitude;
       direction.set(Math.sin(position.azimuth)*Math.cos(alt),Math.sin(alt),-Math.cos(position.azimuth)*Math.cos(alt)).normalize();
       light.position.copy(direction).multiplyScalar(180); sun.position.copy(direction).multiplyScalar(170);
       const altDeg = alt / RAD;
       const daylight=THREE.MathUtils.smoothstep(position.altitude,-.12,.2);
-      light.intensity=3.2*daylight; sun.visible=position.altitude>-.08;
+      const cloudDim=1-.55*THREE.MathUtils.clamp((weather.cloud||0)/100,0,1);
+      const dustDim=1-.65*THREE.MathUtils.clamp(weather.dust||0,0,.35);
+      const rainDim=1-Math.min(.2,(weather.rain||0)*.04);
+      light.intensity=3.2*daylight*cloudDim*dustDim*rainDim; sun.visible=position.altitude>-.08;
       light.color.lerpColors(LIGHT_LOW,LIGHT_HIGH,THREE.MathUtils.clamp(altDeg/30,0,1));
+      hemi.intensity=1.35*(.22+.78*daylight)*(1-.18*THREE.MathUtils.clamp((weather.cloud||0)/100,0,1));
+      ambient.intensity=.28*(.35+.65*daylight)*(1+.25*THREE.MathUtils.clamp((weather.cloud||0)/100,0,1));
       moon.position.copy(direction).multiplyScalar(-165);moon.visible=position.altitude<.12;
       const darkness=1-daylight;moonLight.position.copy(moon.position);moonLight.intensity=.55*darkness;stars.material.opacity=darkness*.9;
       for(const item of nightLights){if(item.isLight)item.intensity=darkness*1.8;else if(item.material?.emissive)item.material.emissive.setHex(darkness>.2?0x9a5a10:0x100800);}

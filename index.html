@@ -21,7 +21,7 @@
       <button class="icon-button" id="reset-view" title="Return to city overview">⌂ <span>Overview</span></button>
     </header>
     <section id="intro-card" class="glass intro-card">
-      <p class="eyebrow">CENTRAL CAIRO · DIGITAL TWIN DEMO</p>
+      <p class="eyebrow">CENTRAL CAIRO · INTERACTIVE SOLAR PLANNER</p>
       <h1>Find the roofs that<br><em>earn their sunlight.</em></h1>
       <p>Explore Cairo blocks, civic places and Nile bridges. Select any building to inspect it; select its roof to place a panel.</p>
       <div class="legend"><span><i class="dot gold"></i> Solar-ready roof</span><span><i class="dot blue"></i> Nile corridor</span></div>
@@ -32,12 +32,12 @@
       <label>Simulation date <output id="date-label"></output><input id="day" type="range" min="1" max="365" step="1" value="172" /></label>
       <div class="daylength" id="daylength" aria-live="polite"></div>
       <label>Time speed <output id="speed-label">1 day / 120 sec</output><input id="speed" type="range" min="1" max="120" step="1" value="120" /></label>
-      <label>Weather scenario <output id="weather-label">Live estimate</output>
-        <select id="weather-mode"><option value="live">Live estimate</option><option value="clear">Clear sky</option><option value="cloud">Cloudy</option><option value="dust">Dusty wind</option><option value="rain">Rain shower</option></select>
+      <label>Weather source <output id="weather-label">Live / forecast / historical</output>
+        <select id="weather-mode"><option value="live">Live / forecast / historical</option><option value="clear">Clear sky (preset)</option><option value="cloud">Cloudy (preset)</option><option value="dust">Dusty wind (preset)</option><option value="rain">Rain shower (preset)</option></select>
       </label>
       <div class="control-row"><button id="play" class="button-secondary">Pause</button><button id="focus-tower" class="button-secondary">Cairo Tower</button></div>
-      <div class="weather"><span class="weather-icon" id="weather-icon">☀</span><div><strong id="weather-temp">Clear-sky model</strong><small id="weather-meta">Live weather loading…</small></div></div>
-      <a class="source-link" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo ↗</a>
+      <div class="weather"><span class="weather-icon" id="weather-icon">◌</span><div><strong id="weather-temp">Loading weather…</strong><small id="weather-meta">Open-Meteo · selected date/time</small></div></div>
+      <a class="source-link" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo (CC BY 4.0) ↗</a>
     </aside>
     <aside id="inspector" class="glass inspector hidden" aria-live="polite">
       <button id="close-inspector" class="close" aria-label="Close building inspection">×</button>
@@ -45,7 +45,7 @@
       <div class="metrics"><div><span>Usable area</span><strong id="usable-area">—</strong></div><div><span>Potential size</span><strong id="system-size">—</strong></div></div>
       <div class="metrics"><div><span>Installed panels</span><strong id="installed-count">0 panels · 0.0 kWp</strong></div><div><span>Output / STC rating</span><strong id="installed-output">0.00 kW · 0%</strong></div></div>
       <div class="efficiency-line"><span>Module conversion efficiency at STC</span><strong id="panel-efficiency">22.1%</strong></div>
-      <div class="energy-highlight"><span>Annual scenario estimate</span><strong id="annual-energy">—</strong><small id="peak-time">Peak solar window: around local solar noon</small></div>
+      <div class="energy-highlight"><span id="annual-label">Annual scenario estimate</span><strong id="annual-energy">—</strong><small id="peak-time">Peak solar window: around local solar noon</small></div>
       <div class="metrics"><div><span>Current output</span><strong id="power">0.00 kW</strong></div><div><span>Soiling loss</span><strong id="soiling">0%</strong></div></div>
       <div class="finance-inputs"><label>Electricity value (EGP/kWh)<input id="tariff" type="number" min="0" step="0.01" placeholder="Enter tariff"></label><label>Installed cost (EGP)<input id="install-cost" type="number" min="0" step="1000" placeholder="Enter cost"></label></div>
       <p id="savings" class="savings">Savings estimate: enter a project cost to estimate simple payback.</p>
