@@ -206,7 +206,11 @@
     });
 
     test('buildings expose honest OSM and illustrative sources', () => {
-      assert(buildings.length >= 60, `only ${buildings.length} buildings`);
+      assert(buildings.length === 336, `expected 336 buildings, got ${buildings.length}`);
+      assert(buildings.filter(b => b.source === 'osm').length === 329, 'expected 329 OSM buildings');
+      assert(buildings.filter(b => b.source === 'illustrative').length === 7, 'expected 7 illustrative buildings');
+      assert(new Set(buildings.map(b => b.id)).size === buildings.length, 'duplicate building ids');
+      assert(new Set(buildings.map(b => b.name)).size === buildings.length, 'duplicate building names');
       for (const b of buildings) {
         assert(b.id && b.name && b.kind, 'building identity missing');
         assert(Number.isFinite(b.lat) && Number.isFinite(b.lon) && b.lat > WINDOW.latMin && b.lat < WINDOW.latMax, `${b.name} has no real latitude`);
@@ -327,7 +331,7 @@
       scene.updateMatrixWorld(true);
       assert(city.geography && city.geography.span.width > 2500 && city.geography.span.depth > 2000, 'city did not expose real-scale span');
       assert(near(city.geography.window.latMin, WINDOW.latMin, 1e-12), 'city window mismatch');
-      assert(city.roofs.length >= 60, `only ${city.roofs.length} roofs`);
+      assert(city.roofs.length === 336, `expected 336 roofs, got ${city.roofs.length}`);
       for (const roof of city.roofs) {
         const info = roof.userData.building;
         assert(info && info.roof === roof, 'roof is not linked to its building');

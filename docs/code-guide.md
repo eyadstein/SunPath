@@ -42,7 +42,7 @@ Rules of the codebase:
   - `WINDOW = { latMin: 30.0385, latMax: 30.0605, lonMin: 31.213, lonMax: 31.243 }`; `WINDOW_BOUNDS` precomputes the x/z extents.
   - This is a flat local tangent-plane approximation, fine for a ~3 km window, not a global map projection.
 - `describeBuilding(building)` formats the human-readable building line (type, dimensions, OBB caveat, OSM source) used in the inspector and report.
-- `js/cairo-data.js` is a single generated `CAIRO_DATA` object committed to the repo: roads (with bridge runs, decks, ramps, joints), Nile water polygons, 79 OSM buildings (`w`, `d`, `rot`, `h`, `heightSource`, `approx`), 7 illustrative service/demo buildings, parks, trees, lamps, landmarks. Regenerating it is a separate OSM extraction step; do not hand-edit large parts without keeping the schema.
+- `js/cairo-data.js` is a single generated `CAIRO_DATA` object committed to the repo: roads (with bridge runs, decks, ramps, joints), Nile water polygons, 329 OSM buildings (79 original + 250 Phase 10 additions; `w`, `d`, `rot`, `h`, `heightSource`, `approximate`), 7 illustrative service/demo buildings, parks, trees, lamps, landmarks. Regenerating it is a separate OSM extraction step; do not hand-edit large parts without keeping the schema.
 
 ## Module-by-module
 

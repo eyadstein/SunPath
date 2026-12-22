@@ -41,7 +41,7 @@ More captures live in `docs/audit/` (landmarks, weather presets, facades, traffi
 
 ## Features
 
-- **Real geography.** Central-Cairo window (30.0385–30.0605 N, 31.213–31.243 E) built from OpenStreetMap: Nile branches and shoreline, roads, bridges, parks, lamps, trees, 79 building footprints as oriented-box approximations, Cairo Tower and landmarks, plus 7 clearly labelled illustrative service buildings.
+- **Real geography.** Central-Cairo window (30.0385–30.0605 N, 31.213–31.243 E) built from OpenStreetMap: Nile branches and shoreline, roads, bridges, parks, lamps, trees, 329 OSM building footprints as oriented-box approximations, Cairo Tower and landmarks, plus 7 clearly labelled illustrative service buildings (336 buildings total).
 - **Sun, sky and time.** Non-leap 365-day calendar; hour, day, month and day-of-month controls; play/pause and time-lapse speed; sun position, day length, sky/light colour transition, shadows, night sky, moon phase and street lamps.
 - **Weather.** Live / forecast / historical Open-Meteo data through the local server with date and range checks, plus Clear, Cloudy, Dusty wind and Rain presets for scene effects and power physics.
 - **Roof planning.** Hover a roof to see its slot grid, click to select, place panels on usable slots or use **Add roof layout**; blocked slots come from modelled rooftop equipment; capacity is capped; selected roof can be cleared.
@@ -85,7 +85,7 @@ Plain JavaScript ES modules and Three.js r170 (via CDN import map). `js/main.js`
 | --- | --- |
 | `index.html`, `css/style.css` | Interface markup, loading overlay, styles, responsive/touch layout |
 | `js/main.js` | Scene bootstrap, wiring, frame loop, presets, tour, project-selection focus, sound UI, quality and LOD |
-| `js/cairo-data.js` | Committed OSM extract for the central-Cairo window (roads, bridges, Nile, 79 buildings, parks, trees, lamps, landmarks) |
+| `js/cairo-data.js` | Committed OSM extract for the central-Cairo window (roads, bridges, Nile, 336 buildings (329 OSM, 7 illustrative), parks, trees, lamps, landmarks) |
 | `js/geography.js` | Local projection (1 unit = 1 m, +X east, −Z north), window bounds, polygon area, building descriptions |
 | `js/city.js` | Builds ground, water, roads, bridges, buildings, tower, parks, trees, palms, lamps; shared material/geometry caches; animated water |
 | `js/facades.js` | Facade window/balcony profile per building kind; batches all windows city-wide into instanced meshes |
@@ -112,7 +112,7 @@ For a module-by-module walkthrough, data flow, common edits and pitfalls, see [d
 
 ## Data sources and attribution
 
-- **OpenStreetMap contributors** — map geometry in `js/cairo-data.js`, © OpenStreetMap contributors, ODbL 1.0. The 79 real footprints are stored as oriented-box approximations and heights are approximate; 7 service/demo buildings and all procedural trees, lamps, traffic, people, birds and sound are team-authored simulation. Attribution appears in the UI footer, inspector and exported reports.
+- **OpenStreetMap contributors** — map geometry in `js/cairo-data.js`, © OpenStreetMap contributors, ODbL 1.0. The 329 OSM footprints are stored as oriented-box approximations and heights are approximate; 7 service/demo buildings and all procedural trees, lamps, traffic, people, birds and sound are team-authored simulation. Attribution appears in the UI footer, inspector and exported reports.
 - **Open-Meteo** — weather forecasts, history and current conditions (data CC BY 4.0; free API terms for non-commercial use). Attribution link appears in the controls panel and reports.
 - **PVGIS v5.3 (European Commission JRC)** — annual and monthly PV yield when available; the 1,500 kWh/kWp/year fallback is an admitted assumption, not PVGIS data.
 - **Three.js r170 + OrbitControls** (MIT, jsDelivr CDN); **DM Mono, Manrope, Playfair Display** (SIL OFL 1.1, Google Fonts CDN). All other textures, geometry and audio are generated in code.
@@ -134,6 +134,8 @@ Full details, licences and the model boundary notes are in [docs/credits.md](doc
 ## Performance
 
 Measured before/after Phase 8 optimisations on an RTX 3050 laptop (Brave headless, 1440×900): overview draw calls went from 1,254 to 1,066, triangles from 197,418 to 57,226 (−71%), materials from 170 to 100, instanced meshes from 195 to 22, heap from ~28.9 MB to ~20.6 MB; close-up low quality drops to 107 calls and 20,307 triangles with shadows and facades off. Load time was slightly slower in the single after-run (reported honestly). Methods, caveats and raw numbers: [docs/performance.md](docs/performance.md), `docs/audit/phase8-perf-before.json`, `docs/audit/phase8-perf-after.json`.
+
+After adding 250 OSM buildings (Phase 10, 86 -> 336 roofs), same-camera before/after screenshots are `docs/audit/buildings-before-overview.png` and `docs/audit/buildings-after-overview.png` (plus downtown, Zamalek, Dokki and Garden City). Overview draw calls rose 1,066 -> 1,572, close-up high triangles 191,246 -> 634,278 and overview heap 20.6 -> 29.7 MB, while measured FPS stayed at the ~120 Hz cap and `body.ready` changed 3,204 -> 3,073 ms in a single run. No FPS drop was observed on the RTX 3050; weaker GPUs may notice the higher draw-call and facade-triangle counts. Raw captures: `docs/audit/buildings-perf-before.json`, `docs/audit/buildings-perf-after.json`; details in [docs/performance.md](docs/performance.md).
 
 ## Tests and CI
 

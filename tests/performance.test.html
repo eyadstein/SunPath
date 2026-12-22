@@ -13,6 +13,7 @@
   <script type="module">
     import * as THREE from 'three';
     import { createCity } from '../js/city.js';
+    import { CAIRO_DATA } from '../js/cairo-data.js';
     import { createWeatherEffects } from '../js/weather-effects.js';
     import { createAmbience } from '../js/ambience.js';
     import { createTraffic, makeRoute } from '../js/traffic.js';
@@ -50,8 +51,9 @@
         if (o.geometry?.type === 'CylinderGeometry' && p.radiusTop === .8 && p.radiusBottom === 1.1) minarets.push(o);
         if (o.geometry?.type === 'BoxGeometry' && p.width === 2.2 && p.height === 2.2 && p.depth === 2.5) units.push(o);
       });
-      assert(domes.length === 3 && new Set(domes.map(o => o.geometry.uuid)).size === 1, 'mosque domes should share geometry');
-      assert(minarets.length === 3 && new Set(minarets.map(o => o.geometry.uuid)).size === 1, 'minarets should share geometry');
+      const mosqueCount = CAIRO_DATA.buildings.filter(b => b.kind === 'mosque').length;
+      assert(domes.length === mosqueCount && new Set(domes.map(o => o.geometry.uuid)).size === 1, 'mosque domes should share geometry');
+      assert(minarets.length === mosqueCount && new Set(minarets.map(o => o.geometry.uuid)).size === 1, 'minarets should share geometry');
       assert(units.length >= 6 && new Set(units.map(o => o.geometry.uuid)).size === 1, 'roof units should share geometry');
       assert(new Set(units.map(o => o.material.uuid)).size <= 2, 'roof units should reuse materials');
     });

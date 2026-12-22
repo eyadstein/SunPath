@@ -27,7 +27,7 @@ Fallback families (`Arial`, `serif`, `monospace`) apply if the font CDN is block
 
 | Source | Licence / terms | Use |
 | --- | --- | --- |
-| [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | Open Database License (ODbL) 1.0 | Central-Cairo geometry in `js/cairo-data.js`: Nile branches and shoreline, roads and bridges, 79 building footprints (oriented-box approximations), parks, landmarks. Attribution appears in the footer, in the inspector and in exported reports. 7 illustrative additions and all procedural trees, lamps, traffic, people, birds and sound are team-authored simulation, not OSM data. |
+| [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | Open Database License (ODbL) 1.0 | Central-Cairo geometry in `js/cairo-data.js`: Nile branches and shoreline, roads and bridges, 329 OSM building footprints (oriented-box approximations), parks, landmarks. Attribution appears in the footer, in the inspector and in exported reports. 7 illustrative additions and all procedural trees, lamps, traffic, people, birds and sound are team-authored simulation, not OSM data. |
 | [Open-Meteo](https://open-meteo.com/) | Data CC BY 4.0; free API for non-commercial use (see [terms](https://open-meteo.com/en/terms)) | Live, forecast and historical weather through the `/api/weather` proxy in `server.py`. Attribution link appears in the controls panel and in exported reports. Check the terms before any commercial deployment. |
 | PVGIS v5.3 (European Commission Joint Research Centre) | European Commission JRC PVGIS service | Annual and monthly PV yield via the `/api/pvgis` proxy in `server.py`. The source is labelled in the UI and reports when available; the labeled 1,500 kWh/kWp/year fallback is not PVGIS data. |
 

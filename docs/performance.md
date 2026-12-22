@@ -2,6 +2,29 @@
 
 Measured on 2026-12-22 before and after the Phase 8 optimisations. Raw captures: `docs/audit/phase8-perf-before.json` and `docs/audit/phase8-perf-after.json`.
 
+## Phase 10: adding 250 buildings (before / after)
+
+Measured on 2026-12-22 before and after appending 250 OSM buildings (86 -> 336 roofs), with the same machine, viewport, Brave flags and method as below. Raw captures: `docs/audit/buildings-perf-before.json` and `docs/audit/buildings-perf-after.json`. Same-camera screenshots: `docs/audit/buildings-before-{overview,downtown,zamalek,dokki,garden-city}.png` and `docs/audit/buildings-after-{overview,downtown,zamalek,dokki,garden-city}.png`.
+
+| Metric | Overview before | Overview after | Downtown before | Downtown after | Close high before | Close high after | Close low before | Close low after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Draw calls | 1,066 | 1,572 (+47%) | 879 | 1,169 (+33%) | 863 | 1,052 (+22%) | 85 | 271 (+219%) |
+| Triangles | 57,226 | 64,234 (+12%) | 190,262 | 634,766 (+234%) | 191,246 | 634,278 (+232%) | 19,782 | 22,618 (+14%) |
+| Materials / instanced meshes | 94 / 22 | 94 / 22 | 94 / 22 | 94 / 22 | 94 / 22 | 94 / 22 | 94 / 22 | 94 / 22 |
+| Geometries / meshes | 216 / 1,077 | 716 / 1,583 | 216 / 1,077 | 716 / 1,583 | 216 / 1,077 | 716 / 1,583 | 216 / 1,077 | 716 / 1,583 |
+| Shadow casters | 896 | 1,402 | 896 | 1,402 | 896 | 1,402 | 896 (map off) | 1,402 (map off) |
+| Roofs / pickables | 86 / 202 | 336 / 708 | 86 / 202 | 336 / 708 | 86 / 202 | 336 / 708 | 86 / 202 | 336 / 708 |
+| FPS (rAF, ~120 Hz cap) | 120.2 | 119.7 | 120.2 | 120.6 | 120.4 | 120.3 | 120.6 | 120.7 |
+| Frame median / p95 (ms) | 8.3 / 8.5 | 8.3 / 8.5 | 8.3 / 8.5 | 8.3 / 8.5 | 8.3 / 8.5 | 8.3 / 8.5 | 8.3 / 8.5 | 8.3 / 8.5 |
+| JS heap used | 20.6 MB | 29.7 MB | 18.3 MB | 35.5 MB | 20.6 MB | 37.9 MB | 15.3 MB | 41.4 MB |
+| `body.ready` wall time | 3,204 ms | 3,073 ms | - | - | - | - | - | - |
+
+- **Cameras:** overview at camera-target distance 3,129; downtown target `[400, 4, -450]` with offset `[520, 420, 640]` (distance 925); close view target `[-260, 6, -360]` with offset `[380, 260, 520]` (distance 695). Clock paused at day 172, 12:00, clear preset. Restored high after low quality: calls 855 -> 1,031, triangles 190,654 -> 632,890, FPS 120.3 -> 120.2, heap 24.5 -> 33.8 MB.
+- **No FPS drop on this hardware:** FPS stayed at the ~120 Hz cap and frame median/p95 stayed 8.3/8.5 ms before and after. This shows no measured drop on the RTX 3050, not headroom on slower GPUs.
+- **Costs:** each added building brings one body and one roof mesh, so the additions add 500 meshes and 500 geometries; overview draw calls rise by 506 (the extra 6 are the 3 new mosque domes/minarets). Close-up high triangles grow about 3.3x because the 14 city-wide facade batches now cover 336 buildings; materials and the instanced batch count are unchanged. Low quality disables shadows/facades and still ran at 120.7 FPS.
+- **Load time and heap:** `readyWall` was 131 ms lower in this single after-run; single-run load-time differences are not significant. Heap grew by roughly 9-21 MB depending on GC timing; these are single samples, not peak RSS.
+- **Decision:** all 250 buildings were kept because no lag was observed on the RTX 3050. On weaker GPUs the higher draw-call and facade-triangle counts may be noticeable; low quality remains the mitigation, or the generator quotas can be reduced. No app or facade-batching redesign was done.
+
 ## Environment and method
 
 - **Machine:** Windows, NVIDIA GeForce RTX 3050 Laptop GPU, Brave (Chromium) headless, `--enable-gpu --ignore-gpu-blocklist`.
