@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>visuals.js checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { createCity } from '../js/city.js';
+    import { createSun, moonPhase, moonDirection } from '../js/sun.js';
+    import { monthDayToDayOfYear } from '../js/calendar.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+    const clear = { cloud: 0, wind: 2, rain: 0, temperature: 27, dust: 0 };
+
+    test('Phase 5 city has PBR ground, pavements, textured parks and palms', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      assert(city.materials?.ground?.isMeshStandardMaterial && city.materials.ground.map, 'ground material needs a texture map');
+      assert(city.materials.ground.bumpMap && city.materials.ground.roughness > .75, 'ground should be rough PBR with bump detail');
+      assert(city.urbanGround?.name === 'Urban ground', 'named urban ground mesh missing');
+      assert(city.pavements?.isMesh && city.pavements.geometry.attributes.position.count > 100, 'pavement ribbons missing');
+      assert(city.materials.lawn?.map && city.materials.lawn.isMeshStandardMaterial, 'park lawn needs PBR texture');
+      assert(city.palms?.length >= 6, `expected palms, got ${city.palms?.length}`);
+      assert(city.palmMeshes?.trunks?.isInstancedMesh && city.palmMeshes?.fronds?.isInstancedMesh, 'palm instancing missing');
+      assert(city.palmMeshes.fronds.count >= city.palms.length * 5, 'too few palm fronds');
+      assert(city.palmMeshes.trunks.castShadow && city.palmMeshes.fronds.castShadow, 'palms should cast shadows');
+    });
+
+    test('Phase 5 Nile water is clearcoat PBR with animated ripples', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const m = city.waterMaterial;
+      assert(m?.isMeshPhysicalMaterial, 'water should be MeshPhysicalMaterial');
+      assert(m.clearcoat >= .8 && m.roughness <= .25, `water clearcoat ${m.clearcoat}, roughness ${m.roughness}`);
+      assert(m.normalMap && m.normalMap.isTexture, 'water normal map missing');
+      const beforeX = m.normalMap.offset.x, beforeY = m.normalMap.offset.y;
+      city.animate[0](.5, clear);
+      assert(m.normalMap.offset.x !== beforeX || m.normalMap.offset.y !== beforeY, 'water ripples did not animate');
+    });
+
+    test('Phase 5 facades vary windows, materials and balconies on all sides', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const bodies = city.pickables.filter(o => {
+        const info = o.userData.building;
+        return info && o.geometry?.type === 'BoxGeometry' && o.geometry.parameters.height === info.h;
+      });
+      let balconied = 0, windowMeshes = 0;
+      const windowMaterials = new Set(), windowProfiles = new Set();
+      for (const body of bodies) {
+        const facade = body.userData.facade;
+        assert(facade && facade.sides === 4, `${body.userData.building.name} facade missing four sides`);
+        assert(facade.windowCount > 0, `${body.userData.building.name} has no windows`);
+        assert(body.material.isMeshStandardMaterial && body.material.bumpMap, `${body.userData.building.name} wall lacks PBR bump`);
+        if (facade.balconyCount > 0) balconied++;
+        windowProfiles.add(facade.profile);
+        body.traverse(o => {
+          if (!o.isInstancedMesh) return;
+          if (o.geometry?.type === 'PlaneGeometry') {
+            windowMeshes++;
+            windowMaterials.add(o.material.uuid);
+            assert(o.material.roughness <= .55 && o.material.metalness > .2, 'window material should be glossy PBR');
+          }
+        });
+      }
+      assert(bodies.length >= 60, `only ${bodies.length} bodies`);
+      assert(balconied >= 10, `only ${balconied} buildings have balconies`);
+      assert(windowMeshes >= bodies.length, 'window instancing missing');
+      assert(windowMaterials.size >= 4, `expected varied window materials, got ${windowMaterials.size}`);
+      assert(windowProfiles.size >= 4, `expected varied facade profiles, got ${windowProfiles.size}`);
+    });
+
+    test('Phase 5 soft shadow light covers the mapped scene', () => {
+      const scene = new THREE.Scene();
+      const sun = createSun(scene, [], { center: new THREE.Vector3(), shadowSpan: 2100 });
+      const light = scene.children.find(c => c.isDirectionalLight && c.castShadow);
+      assert(light, 'shadow-casting sun light missing');
+      assert(light.shadow.mapSize.x >= 2048 && light.shadow.mapSize.y >= 2048, 'shadow map resolution too low');
+      assert(light.shadow.camera.right >= 2100 && light.shadow.camera.bottom <= -2100, 'shadow frustum does not cover shadowSpan');
+      assert(Math.abs(light.shadow.bias + .0005) < 1e-9 && light.shadow.normalBias === .05, 'shadow bias tuning regressed');
+      assert(sun.getMoonInfo && sun.getMoonInfo().phase >= 0 && sun.getMoonInfo().phase < 1, 'moon info missing');
+    });
+
+    test('Phase 5 moon phase follows the synodic cycle', () => {
+      const newMoonDay = monthDayToDayOfYear(1, 18);
+      const fullMoonDay = monthDayToDayOfYear(3, 3);
+      const fresh = moonPhase(newMoonDay, 2026), full = moonPhase(fullMoonDay, 2026);
+      assert(fresh.phase < .03 || fresh.phase > .97, `18 Jan 2026 should be new moon, phase ${fresh.phase}`);
+      assert(fresh.illumination < .02, `new moon illumination ${fresh.illumination}`);
+      assert(full.illumination > .93, `3 Mar 2026 should be near full, illumination ${full.illumination}`);
+      const a = moonDirection(newMoonDay, 12, 30.0444, 2026);
+      const b = moonDirection(fullMoonDay, 0, 30.0444, 2026);
+      assert(Math.abs(Math.hypot(a.x, a.y, a.z) - 1) < 1e-6, 'moon direction not unit length');
+      assert(b.y > .6, `full moon should be high at local midnight, y=${b.y}`);
+    });
+
+    test('Phase 5 stars, moon and night lights follow sun and darkness', () => {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color();
+      const light = new THREE.PointLight(0xffd395, 0, 45, 2);
+      const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.28, 8, 6), new THREE.MeshStandardMaterial({ color: 0xffd995, emissive: 0x100800 }), 1);
+      const lights = [light, bulbs];
+      const sun = createSun(scene, lights, { center: new THREE.Vector3() });
+      const fullDay = monthDayToDayOfYear(3, 3);
+      sun.update(3, 0, 3, clear, 2026);
+      const night = sun.getMoonInfo();
+      assert(night.visible && night.illumination > .93, `full moon should be visible at night: ${JSON.stringify(night)}`);
+      assert(light.intensity > 1 && bulbs.material.emissive.getHex() !== 0x100800, 'night lights should be on');
+      const starField = scene.children.find(c => c.isPoints);
+      assert(starField && starField.material.opacity > .5, 'stars should be visible at night');
+      assert(sun.moonMesh?.visible && sun.moonMesh.material.map, 'moon phase texture missing');
+      sun.update(6, 12, 21, clear, 2026);
+      const day = sun.getMoonInfo();
+      assert(starField.material.opacity < .1, `stars should fade by day, opacity ${starField.material.opacity}`);
+      assert(light.intensity < .1, 'night lights should be off by day');
+      assert(day.phase !== night.phase || day.illumination !== night.illumination || !day.visible, 'moon state should update with date/hour');
+      assert(fullDay > 0, 'unused');
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>

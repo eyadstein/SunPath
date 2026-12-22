@@ -29,7 +29,13 @@
     <aside id="controls" class="glass control-panel" aria-label="Solar controls">
       <div class="panel-title"><span>Solar conditions</span><span id="sun-status" class="status">DAYLIGHT</span></div>
       <label>Local solar time <output id="hour-label"></output><input id="hour" type="range" min="0" max="24" step="0.1" value="12" /></label>
-      <label>Simulation date <output id="date-label"></output><input id="day" type="range" min="1" max="365" step="1" value="172" /></label>
+      <label>Simulation date <output id="date-label"></output>
+        <span class="date-row">
+          <select id="month" aria-label="Month"><option value="1">Jan</option><option value="2">Feb</option><option value="3">Mar</option><option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option><option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option><option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option></select>
+          <input id="day-of-month" type="number" min="1" max="31" step="1" value="21" aria-label="Day of month" />
+        </span>
+        <input id="day" type="range" min="1" max="365" step="1" value="172" aria-label="Day of year" />
+      </label>
       <div class="daylength" id="daylength" aria-live="polite"></div>
       <label>Time speed <output id="speed-label">1 day / 120 sec</output><input id="speed" type="range" min="1" max="120" step="1" value="120" /></label>
       <label>Weather source <output id="weather-label">Live / forecast / historical</output>

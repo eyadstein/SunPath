@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { CAIRO_DATA } from './cairo-data.js';
 import { project, WINDOW, WINDOW_BOUNDS, ORIGIN, ATTRIBUTION } from './geography.js';
+import { createMaterials } from './materials.js';
+import { addFacade } from './facades.js';
 
 const DEG = Math.PI / 180;
 const ROAD_Y = 0.25;
@@ -20,21 +22,27 @@ export function createCity(scene) {
   const center = new THREE.Vector3((xMin + xMax) / 2, 0, (zMin + zMax) / 2);
   const span = { width: xMax - xMin, depth: zMax - zMin };
   const roofs = [], obstacles = [], pickables = [], focus = { tower: new THREE.Vector3() }, nightLights = [];
+  const materials = createMaterials();
   scene.fog = new THREE.Fog(0x9db9c5, span.width * 0.85, span.width * 1.9);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(span.width + 3000, span.depth + 3000), mat(0x8a8578, .96));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(span.width + 3000, span.depth + 3000), materials.ground);
+  ground.name = 'Urban ground';
   ground.rotation.x = -Math.PI / 2; ground.position.set(center.x, 0, center.z); ground.receiveShadow = true; scene.add(ground);
 
-  const water = buildWater(scene);
-  const bridgeInfo = buildRoads(scene);
-  const parks = buildParks(scene, pickables);
-  buildBuildings(scene, roofs, obstacles, pickables);
+  const water = buildWater(scene, materials);
+  const { bridgeInfo, pavements } = buildRoads(scene, materials);
+  const parks = buildParks(scene, pickables, materials);
+  buildBuildings(scene, roofs, obstacles, pickables, materials);
   buildTower(scene, obstacles, pickables, focus);
   buildTrees(scene, obstacles);
+  const { palms, trunks: palmTrunks, fronds: palmFronds } = buildPalms(scene, obstacles);
   buildLamps(scene, nightLights);
   const traffic = buildTraffic(scene);
 
+  let waterPhase = 0;
   const animate = [dt => {
+    waterPhase += dt;
+    materials.water.normalMap.offset.set(waterPhase * .018, waterPhase * .011);
     for (const item of traffic) {
       item.offset = (item.offset + item.speed * dt) % item.route.length;
       const p = sampleRoute(item.route, item.offset);
@@ -45,7 +53,8 @@ export function createCity(scene) {
 
   return {
     roofs, obstacles, pickables, focus, nightLights, animate,
-    traffic, bridgeInfo, water, parks,
+    traffic, bridgeInfo, water, parks, materials, urbanGround: ground, waterMaterial: materials.water,
+    pavements, palms, palmMeshes: { trunks: palmTrunks, fronds: palmFronds },
     geography: { origin: ORIGIN, window: WINDOW, bounds: WINDOW_BOUNDS, center, span, attribution: ATTRIBUTION },
   };
 }
@@ -60,11 +69,10 @@ function shapeFromRing(ring) {
   return shape;
 }
 
-function buildWater(scene) {
+function buildWater(scene, materials) {
   const group = new THREE.Group(); group.name = 'Nile';
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x2f7386, roughness: .3, metalness: .08, transparent: true, opacity: .95, side: THREE.DoubleSide });
   for (const [key, label] of [['east', 'Nile east branch'], ['west', 'Nile west branch']]) {
-    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapeFromRing(CAIRO_DATA.water[key])), waterMat);
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapeFromRing(CAIRO_DATA.water[key])), materials.water);
     mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.4; mesh.receiveShadow = true; mesh.name = label;
     group.add(mesh);
   }
@@ -72,11 +80,10 @@ function buildWater(scene) {
   return group;
 }
 
-function buildParks(scene, pickables) {
+function buildParks(scene, pickables, materials) {
   const meshes = [];
-  const lawnMat = mat(0x4f6f43, 1, THREE.DoubleSide);
   for (const p of CAIRO_DATA.parks) {
-    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapeFromRing(p.polygon)), lawnMat);
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapeFromRing(p.polygon)), materials.lawn);
     mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.15; mesh.receiveShadow = true;
     const pts = p.polygon.map(([lat, lon]) => project(lat, lon));
     const info = {
@@ -129,12 +136,12 @@ function appendGeometry(pos, idx, ribbonData, baseIndex) {
   return baseIndex + ribbonData.positions.length / 3;
 }
 
-function buildRoads(scene) {
-  const roadMat = mat(0x353b3b, .96, THREE.DoubleSide);
-  const bridgeMat = mat(0x5e6564, .82, THREE.DoubleSide);
+function buildRoads(scene, materials) {
+  const roadMat = materials.asphalt, bridgeMat = materials.bridge;
   const roadPositions = [], roadIndices = [], bridgePositions = [], bridgeIndices = [];
+  const pavementPositions = [], pavementIndices = [];
   const bridgeInfo = [], supportMatrices = [], railPositions = [], dashPositions = [];
-  let roadBase = 0, bridgeBase = 0;
+  let roadBase = 0, bridgeBase = 0, pavementBase = 0;
   const dummy = new THREE.Object3D();
 
   for (const road of CAIRO_DATA.roads) {
@@ -179,6 +186,8 @@ function buildRoads(scene) {
       const route = makeRoute(run);
       const ys = run.map(() => ROAD_Y);
       roadBase = appendGeometry(roadPositions, roadIndices, ribbon(run, road.width, ys), roadBase);
+      const paveYs = run.map(() => ROAD_Y - .07);
+      pavementBase = appendGeometry(pavementPositions, pavementIndices, ribbon(run, road.width + 3.2, paveYs), pavementBase);
       if (['motorway', 'trunk', 'primary', 'secondary'].includes(road.class)) {
         for (let d = 6; d < route.length - 8; d += 20) {
           const a = sampleRoute(route, d), b = sampleRoute(route, Math.min(route.length, d + 7));
@@ -215,7 +224,16 @@ function buildRoads(scene) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(dashPositions, 3));
     scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xe4d29b, transparent: true, opacity: .45 })));
   }
-  return bridgeInfo;
+  let pavements = null;
+  if (pavementPositions.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pavementPositions, 3));
+    g.setIndex(pavementIndices); g.computeVertexNormals();
+    pavements = new THREE.Mesh(g, materials.pavement);
+    pavements.name = 'Pavements'; pavements.receiveShadow = true;
+    scene.add(pavements);
+  }
+  return { bridgeInfo, pavements };
 }
 
 function worldOffset(x, z, rotDeg, lx, lz) {
@@ -223,7 +241,7 @@ function worldOffset(x, z, rotDeg, lx, lz) {
   return { x: x + lx * c + lz * s, z: z - lx * s + lz * c };
 }
 
-function buildBuildings(scene, roofs, obstacles, pickables) {
+function buildBuildings(scene, roofs, obstacles, pickables, materials) {
   for (const data of CAIRO_DATA.buildings) {
     const [wallColor, detailColor] = styles[data.kind] || styles.office;
     const { x, z } = project(data.lat, data.lon);
@@ -233,24 +251,11 @@ function buildBuildings(scene, roofs, obstacles, pickables) {
       usable: Math.round(data.w * data.d * 0.62), roof: null,
     };
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(data.w, data.h, data.d), mat(wallColor));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(data.w, data.h, data.d), materials.wall(wallColor));
     body.position.set(x, data.h / 2, z); body.rotation.y = rot; body.castShadow = body.receiveShadow = true;
-    tag(body, info); scene.add(body); obstacles.push(body); pickables.push(body);
+    tag(body, info); addFacade(body, data, detailColor); scene.add(body); obstacles.push(body); pickables.push(body);
 
-    const columns = Math.max(2, Math.min(20, Math.floor(data.w / 4.5)));
-    const rows = Math.max(1, Math.min(14, Math.floor(data.h / 3.4)));
-    const windows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1.8), mat(detailColor, .42), columns * rows * 2);
-    const dummy = new THREE.Object3D(); let n = 0;
-    for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) {
-      const y = -data.h / 2 + 2.2 + row * 3.2;
-      dummy.position.set(-data.w / 2 + (col + .5) * data.w / columns, y, data.d / 2 + .03);
-      dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); windows.setMatrixAt(n++, dummy.matrix);
-      dummy.position.set(data.w / 2 + .03, y, -data.d / 2 + (col + .5) * data.d / columns);
-      dummy.rotation.set(0, Math.PI / 2, 0); dummy.updateMatrix(); windows.setMatrixAt(n++, dummy.matrix);
-    }
-    windows.count = n; body.add(windows);
-
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(data.w, .45, data.d), mat(0x777b75, .92));
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(data.w, .45, data.d), materials.roof);
     roof.position.set(x, data.h + .225, z); roof.rotation.y = rot; roof.castShadow = roof.receiveShadow = true;
     tag(roof, info); info.roof = roof; scene.add(roof); roofs.push(roof); pickables.push(roof);
     const roofTop = data.h + .45;
@@ -316,6 +321,45 @@ function buildTrees(scene, obstacles) {
   });
   trunks.castShadow = leaves.castShadow = true;
   scene.add(trunks, leaves); obstacles.push(trunks, leaves);
+}
+
+function buildPalms(scene, obstacles) {
+  // Reuse verified free-land tree positions for palms; see geography tests.
+  const picks = [3, 9, 15, 22, 30, 37, 44, 51, 58].filter(i => i < CAIRO_DATA.trees.length);
+  const palms = picks.map(i => {
+    const [lat, lon, scale] = CAIRO_DATA.trees[i];
+    const { x, z } = project(lat, lon);
+    return { x, z, scale: (scale || 1) * 1.08 };
+  });
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.2, .34, 5.2, 7), mat(0x6b4f38, .94), palms.length);
+  const frondGeometry = new THREE.ConeGeometry(.42, 3.2, 4);
+  frondGeometry.rotateZ(-Math.PI / 2);
+  frondGeometry.translate(1.6, 0, 0);
+  const frondsPerPalm = 7;
+  const fronds = new THREE.InstancedMesh(frondGeometry, mat(0x3f6b3c, .84, THREE.DoubleSide), palms.length * frondsPerPalm);
+  const dummy = new THREE.Object3D();
+  let f = 0;
+  palms.forEach((palm, i) => {
+    const { x, z, scale } = palm;
+    dummy.position.set(x, 2.6 * scale, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(scale, scale, scale);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+    for (let k = 0; k < frondsPerPalm; k++) {
+      const angle = (k / frondsPerPalm) * Math.PI * 2 + i * .4;
+      dummy.position.set(x, 5.15 * scale, z);
+      dummy.rotation.set(0, angle, -.14);
+      dummy.scale.set(scale, scale, scale);
+      dummy.updateMatrix();
+      fronds.setMatrixAt(f++, dummy.matrix);
+    }
+  });
+  trunks.castShadow = fronds.castShadow = true;
+  trunks.name = 'Palm trunks'; fronds.name = 'Palm fronds';
+  scene.add(trunks, fronds);
+  obstacles.push(trunks, fronds);
+  return { palms, trunks, fronds };
 }
 
 function buildLamps(scene, nightLights) {

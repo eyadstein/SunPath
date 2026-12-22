@@ -16,6 +16,12 @@ The Phase 3 scene is built from real OpenStreetMap (OSM) geometry in a central-C
 
 `js/cairo-data.js` is generated from the OSM API 0.6 map tiles by a temporary Phase 3 generator script and should be regenerated rather than hand-edited. Geometry, collision clearances (0.85 m from road edges, 1.5 m from water, 1.2 m between buildings, 0.5 m from parks), attribution and real-coordinate checks run automatically in `tests/geography.test.html`.
 
+## Procedural visual assets and calendar model
+
+Phase 5 adds no external image, font, model or texture files. All PBR textures (ground, lawn, concrete bump, water normal map), facade window/balcony geometry, palm geometry, star field and moon phase texture are generated in code at runtime with Three.js / Canvas 2D, so there are no third-party asset licences or attribution requirements for them. Palms reuse the procedurally placed, free-land-checked tree coordinates from `js/cairo-data.js`; they are decorative, not surveyed OSM data.
+
+The calendar is a non-leap 365-day year; the **day/month selector is illustrative and does not model leap years**. Seasonal day length uses the same solar declination approximation as the sun position (`daylightHours`), so it is geometric daylight at the top of the atmosphere without refraction or horizon terrain. Moon phase uses a mean 29.530588853-day synodic month anchored to the 6 Jan 2000 new moon, and moon direction is an approximation (the moon lags the sun by its phase along the solar path); it is not an ephemeris and does not model lunar declination, parallax or local horizon. Stars are a decorative random point field (generated on load, not aligned to real sidereal time).
+
 ## Weather
 
 Weather is fetched through the local `server.py` proxy (`/api/weather`) so the browser keeps one same-origin request shape and upstream failures can be reported clearly. The proxy calls Open-Meteo at 30.0444, 31.2357:

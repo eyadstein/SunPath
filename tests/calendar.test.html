@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>calendar.js checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import {
+      MONTH_NAMES, MONTH_LENGTHS, daysInMonth, monthDayToDayOfYear, dateParts,
+    } from '../js/calendar.js';
+    import { daylightHours } from '../js/sun.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+
+    test('month table matches a non-leap year', () => {
+      assert(MONTH_NAMES.length === 12 && MONTH_NAMES[0] === 'Jan' && MONTH_NAMES[11] === 'Dec', 'month names');
+      assert(MONTH_LENGTHS.join(',') === '31,28,31,30,31,30,31,31,30,31,30,31', 'month lengths');
+      assert(MONTH_LENGTHS.reduce((a, b) => a + b, 0) === 365, 'year length');
+      assert(daysInMonth(2) === 28 && daysInMonth(12) === 31 && daysInMonth(99) === 31, 'daysInMonth clamping');
+    });
+
+    test('day-of-year and month/day convert both ways', () => {
+      assert(monthDayToDayOfYear(1, 1) === 1, 'Jan 1');
+      assert(monthDayToDayOfYear(6, 21) === 172, 'Jun 21');
+      assert(monthDayToDayOfYear(12, 31) === 365, 'Dec 31');
+      assert(monthDayToDayOfYear(2, 99) === 59, 'day clamps to month end');
+      assert(monthDayToDayOfYear(13, 1) === 335 && monthDayToDayOfYear(13, 31) === 365, 'month clamps to December');
+      const p = dateParts(172);
+      assert(p.month === 6 && p.day === 21, `172 should be 21 Jun, got ${p.month}/${p.day}`);
+      assert(dateParts(365).month === 12 && dateParts(365).day === 31, 'day 365');
+    });
+
+    test('seasonal day length changes between summer and winter', () => {
+      const summer = daylightHours(6, 21), winter = daylightHours(12, 21);
+      assert(summer > 13.5 && summer < 14.5, `Cairo June daylight ${summer}`);
+      assert(winter > 10 && winter < 10.6, `Cairo December daylight ${winter}`);
+      assert(summer - winter > 3, 'seasonal day-length contrast too small');
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>

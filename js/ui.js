@@ -1,6 +1,7 @@
 import { daylightHours } from './sun.js';
 import { POTENTIAL_KWP_PER_M2, PANEL_PEAK_KW } from './panels.js';
 import { describeBuilding } from './geography.js';
+import { dateParts, daysInMonth, monthDayToDayOfYear, MONTH_NAMES } from './calendar.js';
 import {
   BASE_YIELD_KWH_PER_KWP, CLEANING_THRESHOLD, SOILING_RATE_PER_DAY, TILT_DEG,
   monthlySolarShares, peakSolarHour, energySummary, nextCleaningDate, roofSuitability,
@@ -11,22 +12,13 @@ import {
   weatherSummary, weatherForPhysics, cairoNow, dateStringForDay, selectedTimeLabel,
 } from './weather.js';
 
-const monthLengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export { dateParts };
+const monthNames = MONTH_NAMES;
 const WEATHER_LAT = 30.0444, WEATHER_LON = 31.2357;
-
-export function dateParts(dayOfYear) {
-  let remaining = Math.max(1, Math.min(365, Math.round(dayOfYear)));
-  for (let month = 0; month < 12; month++) {
-    if (remaining <= monthLengths[month]) return { month: month + 1, day: remaining };
-    remaining -= monthLengths[month];
-  }
-  return { month: 12, day: 31 };
-}
 
 export function initUI() {
   const $ = id => document.getElementById(id);
-  const day = $('day'), speed = $('speed'), play = $('play'), inspector = $('inspector');
+  const day = $('day'), month = $('month'), dayOfMonth = $('day-of-month'), speed = $('speed'), play = $('play'), inspector = $('inspector');
   const initialNow = cairoNow();
   const initialParts = dateParts(+day.value);
   const initialLabel = selectedTimeLabel(initialParts.month, initialParts.day, 12, initialNow.year);
@@ -102,6 +94,8 @@ export function initUI() {
     $('date-label').textContent = `${d.day} ${monthNames[d.month - 1]} ${info.year} · day ${state.dayOfYear}`;
     $('daylength').textContent = `Day ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m · night ${String(Math.floor(nightM / 60)).padStart(2, '0')}h ${String(nightM % 60).padStart(2, '0')}m (geometric)`;
     day.value = state.dayOfYear; $('hour').value = state.hour;
+    if (month) month.value = String(d.month);
+    if (dayOfMonth) { dayOfMonth.max = String(daysInMonth(d.month)); dayOfMonth.value = String(d.day); }
     const mins = Math.round(state.hour * 60);
     $('hour-label').textContent = `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
     if (selected) { updateAnnual(); updateSavings(); updateCleaning(); }
@@ -356,6 +350,16 @@ export function initUI() {
   loadWeatherForSelection(true);
 
   day.oninput = () => { state.dayOfYear = +day.value; renderDate(); loadWeatherForSelection(false); };
+  if (month && dayOfMonth) {
+    const setCalendarDate = () => {
+      const m = +month.value, d = Math.max(1, Math.min(daysInMonth(m), +dayOfMonth.value || 1));
+      state.dayOfYear = monthDayToDayOfYear(m, d);
+      renderDate(); loadWeatherForSelection(false);
+    };
+    month.onchange = setCalendarDate;
+    dayOfMonth.oninput = setCalendarDate;
+    dayOfMonth.onchange = setCalendarDate;
+  }
   $('hour').oninput = () => { state.hour = +$('hour').value; renderDate(); loadWeatherForSelection(false); };
   speed.oninput = () => { state.daysPerSecond = 1 / (+speed.value); $('speed-label').textContent = `1 day / ${speed.value} sec`; };
   play.onclick = () => { state.playing = !state.playing; play.textContent = state.playing ? 'Pause' : 'Play'; };
