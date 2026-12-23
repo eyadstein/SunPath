@@ -163,7 +163,7 @@ python -m unittest discover -s tests -p "test_*.py"
 node tests/run-html-tests.cjs
 ```
 
-Test files cover investor ranking/comparison/report/electricity (10 checks), electricity model and sources (8), panels (11), solar (7), sun (8), weather (12), visuals/night lighting (8), calendar (3), living city (7), geography/overlap/dense infill (21) and performance/quality (6). The HTML runner accepts `SUNPATH_URL` (default `http://localhost:8000`) and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+Test files cover investor ranking/comparison/report/electricity (11 checks), electricity model and sources (8), panels (11), solar (7), sun (8), weather (12), visuals/night lighting (8), calendar (3), living city (7), geography/overlap/dense infill (21) and performance/quality (6). The HTML runner accepts `SUNPATH_URL` (default `http://localhost:8000`) and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
 
 GitHub Actions workflow `.github/workflows/ci.yml` runs on push, pull request and manual dispatch: Python 3.12 + Node 20 on `ubuntu-24.04`, installs Playwright 1.52.0 Chromium, runs the Python tests, starts `server.py` with a readiness check and runs `tests/run-html-tests.cjs`.
 

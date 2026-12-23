@@ -77,6 +77,28 @@
       assert(suitabilityLabel(rows[1]) === 'Not suitable', 'park label');
     });
 
+    const reportData = (overrides = {}) => ({
+      building: { name: 'Egyptian Museum', description: 'museum · OpenStreetMap way 123', roof: true, type: 'museum', roofArea: 14230, usableArea: 8823 },
+      suitability: { suitable: true, reasons: ['Footprint is an OBB approximation of the OSM outline — verify roof geometry on site'] },
+      layout: { cols: 40, rows: 30, total: 1200, usable: 1100, blocked: 100, blockers: { 'roof unit': 80, tree: 20 }, capacityPanels: 1100, capacityKwp: 440 },
+      shading: { text: '25% of usable roof slots shaded by modeled neighboring structures' },
+      system: { potentialKwp: 1588.1, installedCount: 0, installedKwp: 0, basis: 'potential' },
+      energy: {
+        annualKwh: 2382214, dailyKwh: 6526.6, monthKwh: 250000, monthName: 'Jun',
+        peakText: 'around 12:15 local solar time on 21 Jun', yieldKwhPerKwp: 1500, yieldSourceShort: 'fallback, not PVGIS',
+        pvgis: { status: 'unavailable', error: 'pvgis_unavailable' },
+      },
+      weather: { label: 'Historical', meta: 'Historical (historical) · Open-Meteo · wind 5.0 km/h', loading: false, unavailable: false },
+      cleaning: { text: 'Soiling 2.5% on 2026-06-21 · next cleaning 2027-01-01' },
+      finance: {
+        tariff: '3.5', installCost: '1800000', priceDate: '2026-06-01', priceSource: 'bill',
+        savingsText: 'Gross value ≈ 2,000,000 EGP/year', basisText: 'user-entered value · date: 2026-06-01 · source: bill',
+      },
+      notes: ['Roof area is an oriented-box approximation of the mapped footprint.'],
+      generatedAt: '2026-12-22T10:00:00.000Z', simulationLabel: '21 Jun 2026 12:00',
+      ...overrides,
+    });
+
     test('ranking and comparison include editable electricity use and solar balance', () => {
       const office = { name: 'Office', roof: {}, usable: 100, w: 20, d: 15, h: 9.3, kind: 'office', type: 'office' };
       const home = { name: 'Home', roof: {}, usable: 50, w: 20, d: 15, h: 9.3, kind: 'home', type: 'home' };
@@ -128,28 +150,6 @@
       assert(reportFileName({ name: 'Al-Basha / Nile Maxime' }, '2026-12-22') === 'sunpath-report-al-basha-nile-maxime-2026-12-22.md', 'punctuation slug');
       assert(reportFileName({}, '') === 'sunpath-report-building.md', 'fallback filename');
       assert(reportFileName({ name: 'Café 24' }, '2026-01-02') === 'sunpath-report-cafe-24-2026-01-02.md', 'accent slug');
-    });
-
-    const reportData = (overrides = {}) => ({
-      building: { name: 'Egyptian Museum', description: 'museum · OpenStreetMap way 123', roof: true, type: 'museum', roofArea: 14230, usableArea: 8823 },
-      suitability: { suitable: true, reasons: ['Footprint is an OBB approximation of the OSM outline — verify roof geometry on site'] },
-      layout: { cols: 40, rows: 30, total: 1200, usable: 1100, blocked: 100, blockers: { 'roof unit': 80, tree: 20 }, capacityPanels: 1100, capacityKwp: 440 },
-      shading: { text: '25% of usable roof slots shaded by modeled neighboring structures' },
-      system: { potentialKwp: 1588.1, installedCount: 0, installedKwp: 0, basis: 'potential' },
-      energy: {
-        annualKwh: 2382214, dailyKwh: 6526.6, monthKwh: 250000, monthName: 'Jun',
-        peakText: 'around 12:15 local solar time on 21 Jun', yieldKwhPerKwp: 1500, yieldSourceShort: 'fallback, not PVGIS',
-        pvgis: { status: 'unavailable', error: 'pvgis_unavailable' },
-      },
-      weather: { label: 'Historical', meta: 'Historical (historical) · Open-Meteo · wind 5.0 km/h', loading: false, unavailable: false },
-      cleaning: { text: 'Soiling 2.5% on 2026-06-21 · next cleaning 2027-01-01' },
-      finance: {
-        tariff: '3.5', installCost: '1800000', priceDate: '2026-06-01', priceSource: 'bill',
-        savingsText: 'Gross value ≈ 2,000,000 EGP/year', basisText: 'user-entered value · date: 2026-06-01 · source: bill',
-      },
-      notes: ['Roof area is an oriented-box approximation of the mapped footprint.'],
-      generatedAt: '2026-12-22T10:00:00.000Z', simulationLabel: '21 Jun 2026 12:00',
-      ...overrides,
     });
 
     test('solar report includes building, layout, energy, finance and attribution', () => {
