@@ -26,15 +26,30 @@
     test('city batches facade windows and balconies into a few shared instanced meshes', () => {
       const scene = new THREE.Scene();
       const city = createCity(scene);
-      assert(city.facadeMeshes?.length >= 4 && city.facadeMeshes.length <= 20, `unexpected facade batch count ${city.facadeMeshes?.length}`);
-      const windows = city.facadeMeshes.filter(m => m.geometry?.type === 'PlaneGeometry');
+      assert(city.facadeMeshes?.length >= 4 && city.facadeMeshes.length <= 30, `unexpected facade batch count ${city.facadeMeshes?.length}`);
+      const litBatches = city.facadeMeshes.filter(m => m.userData?.litWindows);
+      const windows = city.facadeMeshes.filter(m => m.geometry?.type === 'PlaneGeometry' && !m.userData?.litWindows);
       const windowInstances = windows.reduce((sum, m) => sum + m.count, 0);
+      const litInstances = litBatches.reduce((sum, m) => sum + m.count, 0);
       const buildingWindows = city.pickables.reduce((sum, o) => sum + (o.userData.facade?.windowCount || 0), 0);
       assert(windowInstances === buildingWindows, `batched windows ${windowInstances} != ${buildingWindows}`);
+      assert(litBatches.length >= 4 && litBatches.length <= 6 && litInstances === buildingWindows, 'lit window overlays should cover every window in <= 6 schedule batches');
       const balconyMeshes = city.facadeMeshes.filter(m => /balcon/i.test(m.name));
       assert(balconyMeshes.length === 2 && balconyMeshes.every(m => m.isInstancedMesh), 'balconies should be two shared instanced batches');
       assert(balconyMeshes.every(m => m.count > 100), 'balcony batches should hold all city balconies');
       assert(windows.every(m => m.material && m.material.isMeshStandardMaterial), 'windows need PBR material');
+    });
+
+    test('street lamps reuse a few instanced meshes and building details share geometry', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const lamps = city.streetLamps;
+      assert(lamps.count >= 500, `expected many street lamps, got ${lamps.count}`);
+      assert([lamps.poles, lamps.bulbs, lamps.pools, lamps.halos].every(m => m.isInstancedMesh && m.count === lamps.count), 'lamp fixtures should be four instanced meshes');
+      const detailMeshes = city.pickables.filter(o => o.geometry?.type === 'BoxGeometry' && o.geometry.parameters.height === 1 && o.userData.building);
+      assert(detailMeshes.length >= 80 && detailMeshes.length <= 260, `unexpected detail mesh count ${detailMeshes.length}`);
+      assert(new Set(detailMeshes.map(o => o.geometry.uuid)).size === 1, 'detail meshes should share one unit-box geometry');
+      assert(new Set(detailMeshes.map(o => o.material.uuid)).size <= 14, 'detail meshes should reuse a small material palette');
     });
 
     test('city shares wall materials and repeated detail geometries', () => {

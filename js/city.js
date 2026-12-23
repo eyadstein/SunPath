@@ -10,7 +10,9 @@ const RAMP_LEN = 35;
 const styles = {
   home: [0xcdb89a, 0x75654f], office: [0xb6b9b0, 0x52666a], hotel: [0xe0c8a0, 0x72594c],
   heritage: [0xc59c70, 0x795736], museum: [0xd8c6a6, 0x527078], mosque: [0xd6c298, 0x59887a],
-  restaurant: [0xb8764f, 0x735044], police: [0xbcc8c4, 0x54717a], fire: [0xc97c5d, 0x764339],
+  restaurant: [0xb8764f, 0x735044], cafe: [0xc79a6e, 0x6b4739], shop: [0xc2aa8f, 0x5f5548],
+  market: [0xc5a878, 0x6c5b43], school: [0xd0c09e, 0x5b6f79], hospital: [0xdfe1dc, 0x4f7b7e],
+  police: [0xbcc8c4, 0x54717a], fire: [0xc97c5d, 0x764339],
   water: [0xa9b9b3, 0x426f74], electricity: [0xb5ab95, 0x665c4e], theatre: [0xd2b894, 0x6c5d54],
   church: [0xcdbfa6, 0x6a6f78],
 };
@@ -22,6 +24,24 @@ const mat = (color, roughness = .82, side = THREE.FrontSide) => {
 };
 const geo = (key, make) => { if (!geoCache.has(key)) geoCache.set(key, make()); return geoCache.get(key); };
 const tag = (mesh, data) => { mesh.userData.building = data; };
+const detailBox = () => geo('detail-box', () => new THREE.BoxGeometry(1, 1, 1));
+const flagPole = () => geo('flag-pole', () => new THREE.CylinderGeometry(.07, .09, 6, 6));
+let glowTexture = null;
+function lampGlowTexture() {
+  if (glowTexture) return glowTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  gradient.addColorStop(0, 'rgba(255,221,170,.95)');
+  gradient.addColorStop(.32, 'rgba(255,187,104,.55)');
+  gradient.addColorStop(.7, 'rgba(255,154,66,.16)');
+  gradient.addColorStop(1, 'rgba(255,150,60,0)');
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, 128, 128);
+  glowTexture = new THREE.CanvasTexture(canvas);
+  glowTexture.colorSpace = THREE.SRGBColorSpace;
+  return glowTexture;
+}
 
 export function createCity(scene) {
   const { xMin, xMax, zMin, zMax } = WINDOW_BOUNDS;
@@ -44,16 +64,25 @@ export function createCity(scene) {
   buildTower(scene, obstacles, pickables, focus);
   const treeMeshes = buildTrees(scene, obstacles);
   const { palms, trunks: palmTrunks, fronds: palmFronds } = buildPalms(scene, obstacles);
-  buildLamps(scene, nightLights);
+  const streetLamps = buildLamps(scene, nightLights);
+  materials.water.emissive.setHex(0x000000);
+  materials.water.emissiveIntensity = 1;
 
   let waterPhase = 0;
   const animate = [dt => {
     waterPhase += dt;
     materials.water.normalMap.offset.set(waterPhase * .018, waterPhase * .011);
   }];
+  function setNight(hour, darkness = 0) {
+    const d = Math.max(0, Math.min(1, Number.isFinite(darkness) ? darkness : 0));
+    facades.setHour(hour, d);
+    materials.water.emissive.setHex(d > .1 ? 0x0b2f43 : 0x000000);
+    materials.water.emissiveIntensity = 1;
+  }
+  setNight(12, 0);
 
   return {
-    roofs, obstacles, pickables, focus, nightLights, animate,
+    roofs, obstacles, pickables, focus, nightLights, animate, setNight, streetLamps,
     bridgeInfo, water, parks, materials, urbanGround: ground, waterMaterial: materials.water,
     pavements, palms, palmMeshes: { trunks: palmTrunks, fronds: palmFronds }, treeMeshes,
     facadeMeshes, routes: groundRoutes, namedBridges,
@@ -293,6 +322,45 @@ function buildBuildings(scene, roofs, obstacles, pickables, materials, facades) 
       sign.position.set(p.x, Math.max(2.4, data.h - 2.2), p.z); sign.rotation.y = rot;
       tag(sign, info); scene.add(sign); pickables.push(sign);
     }
+    addBuildingDetails(scene, pickables, data, info, x, z, rot, roofTop);
+  }
+}
+
+// Small recognisable accents for the main uses; kept as shared unit-box meshes
+// and only added to the larger civic/tourism/shop kinds so draw calls stay low.
+function addBuildingDetails(scene, pickables, data, info, x, z, rot, roofTop) {
+  const front = data.d / 2;
+  const addBox = (color, lx, ly, lz, sx, sy, sz, rx = 0) => {
+    const p = worldOffset(x, z, data.rot, lx, lz);
+    const mesh = new THREE.Mesh(detailBox(), mat(color, .72));
+    mesh.position.set(p.x, ly, p.z); mesh.rotation.set(rx, rot, 0, 'YXZ'); mesh.scale.set(sx, sy, sz);
+    mesh.receiveShadow = true; tag(mesh, info); scene.add(mesh); pickables.push(mesh);
+    return mesh;
+  };
+  if (['cafe', 'restaurant', 'shop', 'market'].includes(data.kind)) {
+    const colors = { cafe: 0x3f7d6b, restaurant: 0xa94a3c, shop: 0xc39a45, market: 0x4f7a52 };
+    const width = Math.min(data.w * .72, 8);
+    const awningY = Math.min(data.h - 1.1, 2.9);
+    addBox(colors[data.kind], 0, awningY, front + .68, width, .16, 1.35, -.16);
+    addBox(data.kind === 'restaurant' ? 0xf2d7a0 : 0xd8b36a, 0, Math.min(data.h - .5, awningY + .95), front + .1, Math.min(data.w * .42, 3.4), .5, .14);
+    if (data.kind === 'market' || data.kind === 'cafe') {
+      addBox(colors[data.kind], 0, awningY, -front - .68, width, .16, 1.35, .16);
+    }
+  } else if (data.kind === 'hotel') {
+    addBox(0xb79a66, 0, Math.min(data.h - 1.4, 4.1), front + 1.15, Math.min(data.w * .5, 9), .32, 2.4);
+    addBox(0xf0cf86, 0, Math.min(data.h - .55, 5.15), front + .1, Math.min(data.w * .3, 4.2), .6, .16);
+  } else if (data.kind === 'hospital') {
+    const y = Math.min(data.h - 1.3, 7.2);
+    addBox(0xc2392f, 0, y, front + .1, .48, 2.5, .14);
+    addBox(0xc2392f, 0, y, front + .1, 2.5, .48, .14);
+  } else if (data.kind === 'church') {
+    addBox(0xd9b76a, 0, roofTop + 1.7, 0, .2, 3.2, .2);
+    addBox(0xd9b76a, 0, roofTop + 2.25, 0, 1.35, .2, .2);
+  } else if (data.kind === 'school') {
+    const p = worldOffset(x, z, data.rot, data.w * .32, -data.d * .32);
+    const pole = new THREE.Mesh(flagPole(), mat(0x8b8f8a, .5));
+    pole.position.set(p.x, roofTop + 3, p.z); pole.receiveShadow = true; tag(pole, info); scene.add(pole); pickables.push(pole);
+    addBox(0xc94f3e, data.w * .32 + .9, roofTop + 5.1, -data.d * .32, 1.7, 1.0, .06);
   }
 }
 
@@ -377,24 +445,82 @@ function buildPalms(scene, obstacles) {
   return { palms, trunks, fronds };
 }
 
+// Street lamps combine mapped positions with evenly spaced procedural fixtures
+// along main ground roads and bridge decks. Bulbs and warm ground pools are instanced.
 function buildLamps(scene, nightLights) {
-  const lamps = CAIRO_DATA.lamps;
+  const fixtures = [];
+  for (const [lat, lon] of CAIRO_DATA.lamps) {
+    const { x, z } = project(lat, lon);
+    fixtures.push({ x, y: ROAD_Y - .07, z, mapped: true });
+  }
+  const lampSpacing = { bridge: 55, trunk: 68, primary: 68, secondary: 84, tertiary: 104 };
+  for (const road of CAIRO_DATA.roads) {
+    const kind = road.bridge ? 'bridge' : road.class;
+    const spacing = lampSpacing[kind];
+    if (!spacing) continue;
+    if (!road.bridge && !['trunk', 'primary', 'secondary', 'tertiary'].includes(road.class)) continue;
+    road.runs.forEach((runLatLon, runIndex) => {
+      const run = runLatLon.map(([lat, lon]) => project(lat, lon));
+      const route = makeRoute(run);
+      if (route.length < spacing * .65) return;
+      const ramps = road.ramps?.[runIndex] || [false, false];
+      const baseAt = d => {
+        if (!road.bridge) return ROAD_Y - .07;
+        let h = road.deck;
+        if (ramps[0]) h = Math.min(h, road.deck * Math.min(1, d / RAMP_LEN));
+        if (ramps[1]) h = Math.min(h, road.deck * Math.min(1, (route.length - d) / RAMP_LEN));
+        return ROAD_Y + Math.max(0, h);
+      };
+      let side = 1;
+      for (let d = spacing * .45; d < route.length - 4; d += spacing) {
+        const p = sampleRoute(route, d);
+        const off = (road.bridge ? road.width / 2 - .45 : road.width / 2 + .9) * side;
+        fixtures.push({ x: p.x - p.tz * off, y: baseAt(d), z: p.z + p.tx * off });
+        side = -side;
+      }
+    });
+  }
+
+  const count = fixtures.length;
   const poleMat = mat(0x454b48, .55), lampMat = mat(0xffd995, .3);
   lampMat.emissive.setHex(0x100800);
-  const poles = new THREE.InstancedMesh(geo('lamp-pole', () => new THREE.CylinderGeometry(.09, .14, 5, 6)), poleMat, lamps.length);
-  const bulbs = new THREE.InstancedMesh(geo('lamp-bulb', () => new THREE.SphereGeometry(.28, 8, 6)), lampMat, lamps.length);
+  const poles = new THREE.InstancedMesh(geo('lamp-pole', () => new THREE.CylinderGeometry(.09, .14, 5, 6)), poleMat, count);
+  const bulbs = new THREE.InstancedMesh(geo('lamp-bulb', () => new THREE.SphereGeometry(.28, 8, 6)), lampMat, count);
+  const glowGeometry = geo('lamp-glow-plane', () => new THREE.PlaneGeometry(1, 1));
+  const glowMaterial = opacity => {
+    const material = new THREE.MeshBasicMaterial({
+      map: lampGlowTexture(), color: 0xffc37a, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
+      side: THREE.DoubleSide,
+    });
+    material.userData.nightOpacity = opacity;
+    return material;
+  };
+  const pools = new THREE.InstancedMesh(glowGeometry, glowMaterial(.6), count);
+  const halos = new THREE.InstancedMesh(glowGeometry, glowMaterial(.85), count);
   const dummy = new THREE.Object3D();
-  lamps.forEach(([lat, lon], i) => {
-    const { x, z } = project(lat, lon);
-    dummy.position.set(x, 2.5, z); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); poles.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(x, 5.05, z); dummy.updateMatrix(); bulbs.setMatrixAt(i, dummy.matrix);
-    if (i < 8) {
-      const light = new THREE.PointLight(0xffd395, 0, 45, 2); light.position.set(x, 5.1, z);
-      scene.add(light); nightLights.push(light);
-    }
+  fixtures.forEach((fixture, i) => {
+    const { x, y, z } = fixture;
+    dummy.rotation.set(0, 0, 0); dummy.position.set(x, y + 2.5, z); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); poles.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(x, y + 5.05, z); dummy.updateMatrix(); bulbs.setMatrixAt(i, dummy.matrix);
+    dummy.rotation.set(-Math.PI / 2, 0, 0);
+    dummy.position.set(x, y + .1, z); dummy.scale.set(11.5, 11.5, 1); dummy.updateMatrix(); pools.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(x, y + 4.9, z); dummy.scale.set(4.4, 4.4, 1); dummy.updateMatrix(); halos.setMatrixAt(i, dummy.matrix);
   });
-  bulbs.material.emissive = new THREE.Color(0x100800);
-  scene.add(poles, bulbs); nightLights.push(bulbs);
+  for (const mesh of [poles, bulbs, pools, halos]) { mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); }
+  poles.castShadow = true;
+  pools.name = 'Street lamp ground pools'; halos.name = 'Street lamp halos';
+  pools.userData.nightOpacity = .6; halos.userData.nightOpacity = .85;
+  pools.renderOrder = 2; halos.renderOrder = 2;
+  scene.add(poles, bulbs, pools, halos);
+  nightLights.push(bulbs, pools, halos);
+
+  const pointSources = fixtures.filter(f => f.mapped).slice(0, 8);
+  for (const { x, y, z } of (pointSources.length ? pointSources : fixtures.slice(0, 8))) {
+    const light = new THREE.PointLight(0xffd395, 0, 55, 2); light.position.set(x, y + 5.1, z);
+    scene.add(light); nightLights.push(light);
+  }
+  return { count, poles, bulbs, pools, halos, fixtures };
 }
 
 

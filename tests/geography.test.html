@@ -206,8 +206,8 @@
     });
 
     test('buildings expose honest OSM and illustrative sources', () => {
-      assert(buildings.length === 336, `expected 336 buildings, got ${buildings.length}`);
-      assert(buildings.filter(b => b.source === 'osm').length === 329, 'expected 329 OSM buildings');
+      assert(buildings.length === 652, `expected 652 buildings, got ${buildings.length}`);
+      assert(buildings.filter(b => b.source === 'osm').length === 645, 'expected 645 OSM buildings');
       assert(buildings.filter(b => b.source === 'illustrative').length === 7, 'expected 7 illustrative buildings');
       assert(new Set(buildings.map(b => b.id)).size === buildings.length, 'duplicate building ids');
       assert(new Set(buildings.map(b => b.name)).size === buildings.length, 'duplicate building names');
@@ -223,8 +223,25 @@
         else assert(b.osmMapped === false && b.osmId === null, `${b.name} illustrative source is unclear`);
       }
       const kinds = new Set(buildings.map(b => b.kind));
-      for (const k of ['mosque', 'restaurant', 'police', 'museum', 'hotel', 'fire', 'water', 'electricity']) assert(kinds.has(k), `missing ${k} coverage`);
+      for (const k of ['mosque', 'restaurant', 'police', 'museum', 'hotel', 'fire', 'water', 'electricity', 'cafe', 'shop', 'market', 'school', 'hospital']) assert(kinds.has(k), `missing ${k} coverage`);
       for (const k of ['fire', 'water', 'electricity']) assert(buildings.filter(b => b.kind === k).every(b => b.source === 'illustrative'), `${k} should be explicitly illustrative`);
+    });
+
+    test('dense Phase 11 OSM infill expands the city and keeps the tall SW Nile block clear', () => {
+      const kindCounts = {};
+      for (const b of buildings) kindCounts[b.kind] = (kindCounts[b.kind] || 0) + 1;
+      for (const k of ['home', 'office', 'hotel', 'restaurant', 'cafe', 'shop', 'market', 'school', 'hospital']) assert(kindCounts[k] >= 1, `missing ${k}`);
+      assert(kindCounts.home >= 480, `expected dense homes, got ${kindCounts.home}`);
+      assert(kindCounts.office >= 60 && kindCounts.hotel >= 20, 'office/hotel infill missing');
+      const estimated = buildings.filter(b => b.source === 'osm' && /approximate estimate/i.test(b.heightSource));
+      const osmHeights = buildings.filter(b => b.source === 'osm' && /^OSM /.test(b.heightSource));
+      assert(osmHeights.length >= 10, `expected named OSM height sources, got ${osmHeights.length}`);
+      assert(estimated.length >= 250, `expected labelled estimated-height infill, got ${estimated.length}`);
+      const sofitel = buildings.find(b => /Sofitel Al-Gezirah/i.test(b.name));
+      assert(sofitel && sofitel.h >= 100, 'tall SW Nile block (Sofitel Al-Gezirah) missing');
+      assert(rectPolyDist(sofitel.rect, water.west) > 10, `Sofitel is only ${rectPolyDist(sofitel.rect, water.west).toFixed(2)} m from west Nile water`);
+      const koshary = buildings.find(b => /Koshary/i.test(b.name));
+      assert(koshary && /approximate estimate/i.test(koshary.heightSource) && /estimated height/i.test(describeBuilding(koshary)), 'infill heights should be labelled estimates');
     });
 
     test('landmarks use their real OSM coordinates and heights', () => {
@@ -256,23 +273,34 @@
 
     test('buildings never overlap roads, water, parks or each other', () => {
       const clashes = [];
+      const bb = r => ({ x0: Math.min(...r.map(p => p[0])), x1: Math.max(...r.map(p => p[0])), z0: Math.min(...r.map(p => p[1])), z1: Math.max(...r.map(p => p[1])) });
+      const apart = (a, b, pad) => a.x1 + pad <= b.x0 || b.x1 + pad <= a.x0 || a.z1 + pad <= b.z0 || b.z1 + pad <= a.z0;
+      const boxes = new Map(buildings.map(b => [b, bb(b.rect)]));
+      const waterBoxes = Object.entries(water).filter(([name]) => name !== 'island').map(([name, poly]) => ({ name, poly, box: bb(poly) }));
+      const parkBoxes = parks.map(p => ({ ...p, box: bb(p.poly) }));
+      const roadRuns = roads.flatMap(r => r.runs.map(run => ({ r, run, box: bb(run) })));
       for (const b of buildings) {
         assert(!inWater([b.x, b.z]), `${b.name} centre is in the Nile`);
         for (const [x, z] of b.rect) assert(!inWater([x, z]), `${b.name} corner is in the Nile`);
-        for (const [name, poly] of Object.entries(water)) {
-          if (name === 'island') continue;
+        const box = boxes.get(b);
+        for (const { name, poly, box: wb } of waterBoxes) {
+          if (apart(box, wb, .25)) continue;
           const d = rectPolyDist(b.rect, poly);
           if (d < 0.25) clashes.push(`${b.name} is ${d.toFixed(2)} m from ${name} water`);
         }
-        for (const r of roads) for (const run of r.runs) {
+        for (const { r, run, box: rb } of roadRuns) {
+          if (apart(box, rb, r.width / 2 + .25)) continue;
           const d = polylineRectDist(run, b.rect) - r.width / 2;
           if (d < 0.25) { clashes.push(`${b.name} is ${d.toFixed(2)} m from ${r.id} ${r.name || r.class}`); break; }
         }
-        for (const p of parks) {
+        for (const p of parkBoxes) {
+          if (apart(box, p.box, .1)) continue;
           const d = rectPolyDist(b.rect, p.poly);
           if (d < 0.1) clashes.push(`${b.name} is ${d.toFixed(2)} m from ${p.name}`);
         }
         for (const other of buildings) if (other !== b) {
+          const bo = boxes.get(other);
+          if (apart(box, bo, .3)) continue;
           const d = rectRectDist(b.rect, other.rect);
           if (d < 0.3) { clashes.push(`${b.name} is ${d.toFixed(2)} m from ${other.name}`); break; }
         }
@@ -331,7 +359,7 @@
       scene.updateMatrixWorld(true);
       assert(city.geography && city.geography.span.width > 2500 && city.geography.span.depth > 2000, 'city did not expose real-scale span');
       assert(near(city.geography.window.latMin, WINDOW.latMin, 1e-12), 'city window mismatch');
-      assert(city.roofs.length === 336, `expected 336 roofs, got ${city.roofs.length}`);
+      assert(city.roofs.length === 652, `expected 652 roofs, got ${city.roofs.length}`);
       for (const roof of city.roofs) {
         const info = roof.userData.building;
         assert(info && info.roof === roof, 'roof is not linked to its building');

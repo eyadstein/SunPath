@@ -13,6 +13,10 @@ import {
 } from './weather.js';
 import { rooftopRanking, compareBuildings, suitabilityLabel } from './investor.js';
 import { buildSolarReport, reportFileName } from './report.js';
+import {
+  createElectricityAssumptions, normalizeAssumptions, buildingElectricity, hourlyBalance, annualSolarBalance,
+  assumptionsEdited, ELECTRICITY_ASSUMPTION_FIELDS,
+} from './electricity.js';
 
 export { dateParts };
 const monthNames = MONTH_NAMES;
@@ -35,6 +39,8 @@ export function initUI() {
   };
   let selected = null, selectedBuilding = null, lastRainDay = -10, panelApi = null, roofInfo = null;
   let cityRoofBuildings = [], focusBuilding = null, compare = [];
+  let electricityAssumptions = createElectricityAssumptions();
+  let elecChartKey = '';
   const dayCache = new Map();
   let liveCache = null, weatherToken = 0, weatherTimer = null, weatherKey = '', lastTickWeather = {};
 
@@ -77,7 +83,7 @@ export function initUI() {
   async function loadPvgis() {
     state.pvgis = { status: 'loading', data: null, error: null };
     updateEnergySource();
-    if (selected) { updateAnnual(); updateSavings(); updateEfficiency(); }
+    if (selected) { updateAnnual(); updateSavings(); updateEfficiency(); updateElectricity(); }
     try {
       const query = new URLSearchParams({
         lat: String(WEATHER_LAT), lon: String(WEATHER_LON), angle: String(TILT_DEG),
@@ -97,7 +103,7 @@ export function initUI() {
     }
     updateEnergySource();
     refreshPortfolio();
-    if (selected) { updateAnnual(); updateSavings(); updateEfficiency(); }
+    if (selected) { updateAnnual(); updateSavings(); updateEfficiency(); updateElectricity(); }
   }
 
   function renderDate() {
@@ -111,7 +117,7 @@ export function initUI() {
     if (dayOfMonth) { dayOfMonth.max = String(daysInMonth(d.month)); dayOfMonth.value = String(d.day); }
     const mins = Math.round(state.hour * 60);
     $('hour-label').textContent = `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-    if (selected) { updateAnnual(); updateSavings(); updateCleaning(); }
+    if (selected) { updateAnnual(); updateSavings(); updateCleaning(); updateElectricity(); }
   }
   function updateWeatherCard() {
     const summary = weatherSummary(state.weather);
@@ -251,8 +257,11 @@ export function initUI() {
       return;
     }
     const y = currentYield();
-    const ranking = rooftopRanking(cityRoofBuildings, panelApi.getRoofInfo, { yieldKwhPerKwp: y.value });
-    note.textContent = `Ranked by potential annual output (usable area × ${POTENTIAL_KWP_PER_M2} kWp/m² × ${Math.round(y.value).toLocaleString('en-US')} kWh/kWp/yr, ${y.sourceShort}).`;
+    const tariff = +$('tariff').value || 0;
+    const ranking = rooftopRanking(cityRoofBuildings, panelApi.getRoofInfo, {
+      yieldKwhPerKwp: y.value, monthlyShares: y.shares, electricityAssumptions, tariff,
+    });
+    note.textContent = `Ranked by potential annual output (usable area × ${POTENTIAL_KWP_PER_M2} kWp/m² × ${Math.round(y.value).toLocaleString('en-US')} kWh/kWp/yr, ${y.sourceShort}). Each row also shows estimated annual electricity use and the share of use covered by modeled solar (editable assumptions).`;
     const top = ranking.rows.slice(0, 8);
     list.replaceChildren();
     for (const row of top) {
@@ -263,7 +272,10 @@ export function initUI() {
       const name = document.createElement('span'); name.className = 'ranking-name';
       name.textContent = `${row.rank}. ${row.building.name}`;
       const meta = document.createElement('span'); meta.className = 'ranking-meta';
-      meta.textContent = `${Math.round(row.annualKwh).toLocaleString('en-US')} kWh/yr · ${row.kwp.toFixed(1)} kWp · ${suitabilityLabel(row)}`;
+      const useText = row.electricity?.applicable
+        ? ` · use ${Math.round(row.electricity.annualKwh).toLocaleString('en-US')} kWh/yr · solar covers ${Math.round((row.balance?.coverageShare || 0) * 100)}%`
+        : '';
+      meta.textContent = `${Math.round(row.annualKwh).toLocaleString('en-US')} kWh/yr · ${row.kwp.toFixed(1)} kWp${useText} · ${suitabilityLabel(row)}`;
       main.append(name, meta);
       main.onclick = () => { focusBuilding?.(row.building); closePortfolio(); };
       const add = document.createElement('button');
@@ -291,7 +303,10 @@ export function initUI() {
     table.replaceChildren();
     if (!compare.length) { note.textContent = ''; return; }
     const y = currentYield();
-    const rows = compareBuildings(compare, b => panelApi ? panelApi.getRoofInfo(b) : null, { yieldKwhPerKwp: y.value });
+    const tariff = +$('tariff').value || 0;
+    const rows = compareBuildings(compare, b => panelApi ? panelApi.getRoofInfo(b) : null, {
+      yieldKwhPerKwp: y.value, monthlyShares: y.shares, electricityAssumptions, tariff,
+    });
     const thead = document.createElement('thead'), headRow = document.createElement('tr');
     const corner = document.createElement('th'); corner.scope = 'col'; corner.textContent = 'Metric';
     headRow.append(corner);
@@ -315,6 +330,10 @@ export function initUI() {
       ['Layout capacity', row => row.building.roof ? `${row.info.capacity} panels · ${row.capacityKwp.toFixed(1)} kWp` : 'Not applicable'],
       ['Annual kWh', row => row.kwp > 0 ? `${fmtInt(row.annualKwh)} kWh/yr` : '—'],
       ['Daily kWh', row => row.kwp > 0 ? `${row.dailyKwh.toFixed(1)} kWh/day` : '—'],
+      ['Annual electricity use (est.)', row => row.electricity?.applicable ? `${fmtInt(row.electricity.annualKwh)} kWh/yr` : '—'],
+      ['Solar coverage of use', row => row.electricity?.applicable && row.kwp > 0 ? `${Math.round((row.balance?.coverageShare || 0) * 100)}%` : '—'],
+      ['Solar surplus (annual)', row => row.electricity?.applicable && row.kwp > 0 ? `${fmtInt(row.balance?.surplusKwh || 0)} kWh` : '—'],
+      ['Solar shortfall (annual)', row => row.electricity?.applicable && row.kwp > 0 ? `${fmtInt(row.balance?.shortfallKwh || 0)} kWh` : '—'],
       ['Installed panels', row => {
         const stats = panelApi?.getStats(row.building);
         return stats?.count ? `${stats.count} panels · ${stats.kwp.toFixed(1)} kWp` : '0 panels';
@@ -329,7 +348,7 @@ export function initUI() {
       tbody.append(tr);
     }
     table.append(tbody);
-    note.textContent = `Yield basis: ${fmtInt(y.value)} kWh/kWp/yr (${y.sourceShort}). Roof area is an oriented-box approximation; potential size = usable area × ${POTENTIAL_KWP_PER_M2} kWp/m². Comparing: ${compare.map(b => b.name).join(', ')}.`;
+    note.textContent = `Yield basis: ${fmtInt(y.value)} kWh/kWp/yr (${y.sourceShort}). Roof area is an oriented-box approximation; potential size = usable area × ${POTENTIAL_KWP_PER_M2} kWp/m². Electricity use and hourly solar balance are editable estimates (see inspector assumptions). Comparing: ${compare.map(b => b.name).join(', ')}.`;
   }
   function refreshPortfolio() {
     if (portfolio.classList.contains('hidden')) return;
@@ -377,6 +396,21 @@ export function initUI() {
     const pvgis = state.pvgis.status === 'ok'
       ? { ...state.pvgis.data, status: 'ok' }
       : { status: state.pvgis.status, error: state.pvgis.error };
+    const elec = buildingElectricity(selected, electricityAssumptions);
+    const tariffValue = +$('tariff').value || 0;
+    const elecDays = daysInMonth(p.month);
+    const elecDay = hourlyBalance(elec, { month: p.month, dayOfMonth: p.day, solarDailyKwh: summary.monthlyKwh / elecDays, tariff: tariffValue });
+    const elecAnnual = annualSolarBalance(elec, { annualSolarKwh: summary.annualKwh, monthlyShares: y.shares, tariff: tariffValue });
+    const electricity = elec.applicable ? {
+      applicable: true, kind: elec.kind, label: elec.label, floors: elec.floors,
+      grossAreaM2: elec.grossAreaM2, flats: elec.flats,
+      consumptionAnnualKwh: elec.annualKwh, consumptionDailyKwh: elec.dailyKwh,
+      consumptionMonthKwh: elec.monthlyKwh[p.month - 1], monthName: monthName(p.month),
+      basis: elec.basis, sourceId: elec.sourceId, source: elec.source, isPlaceholder: elec.isPlaceholder,
+      solarBalance: elecAnnual, dayBalance: elecDay,
+      hourlyConsumption: elecDay.consumptionKwh, hourlySolar: elecDay.solarKwh,
+      assumptions: { ...electricityAssumptions }, assumptionsEdited: assumptionsEdited(electricityAssumptions),
+    } : { applicable: false, kind: elec.kind, reason: elec.basis, source: null };
     return {
       building: {
         name: selected.name, description: describeBuilding(selected), roof: !!selected.roof,
@@ -411,6 +445,7 @@ export function initUI() {
         loading: !!weather.loading, unavailable: !!weather.unavailable,
       },
       cleaning: { text: $('cleaning-status').textContent },
+      electricity,
       finance: {
         tariff: $('tariff').value, installCost: $('install-cost').value,
         priceDate: $('price-date').value, priceSource: $('price-source').value.trim(),
@@ -420,6 +455,7 @@ export function initUI() {
         'Roof area is an oriented-box approximation of the mapped footprint; usable area and layout capacity are model estimates.',
         `Potential system size uses usable roof area × ${POTENTIAL_KWP_PER_M2} kWp/m²; installed capacity is the panels actually placed in the model.`,
         'Shading is a geometric raycast against modeled structures and roof obstacles, not a horizon or lidar survey.',
+        'Electricity consumption is an editable estimate from building use, floors and footprint; residential use uses the EEHC derived average per subscriber × estimated flats; the other-use EUI is a regional placeholder, not an Egyptian type-specific measurement.',
         'No tariff, installation price, subsidy or degradation is built in; finance values are user-entered only.',
         `Annual yield basis: ${Math.round(y.value).toLocaleString('en-US')} kWh/kWp/yr (${y.sourceShort}).`,
         'Geometry is from OpenStreetMap ODbL data with oriented-box approximations; traffic, people, birds and sound are illustrative.',
@@ -492,6 +528,89 @@ export function initUI() {
     el.textContent = `${pct}% of usable roof slots shaded by modeled neighboring structures and obstacles at the current sun (geometric raycast, not a horizon survey).` + (pct === 100 && (selected.installedCount > 0) ? ' Installed panels are fully shaded right now, so output is 0 kW.' : '');
   }
 
+  function renderElectricityChart(cons, solar) {
+    const chart = $('elec-chart');
+    const max = Math.max(...cons, ...solar, 1e-9);
+    const frag = document.createDocumentFragment();
+    for (let hour = 0; hour < 24; hour++) {
+      const col = document.createElement('div');
+      col.className = 'load-col';
+      col.title = `${String(hour).padStart(2, '0')}:00 · use ${cons[hour].toFixed(2)} kWh · solar ${solar[hour].toFixed(2)} kWh`;
+      const c = document.createElement('i');
+      c.className = 'load-bar load-cons'; c.style.height = `${Math.max(0, cons[hour] / max * 100)}%`;
+      const s = document.createElement('i');
+      s.className = 'load-bar load-solar'; s.style.height = `${Math.max(0, solar[hour] / max * 100)}%`;
+      col.append(c, s); frag.append(col);
+    }
+    chart.replaceChildren(frag);
+    chart.setAttribute('aria-label', 'Hourly electricity consumption (gold) versus solar generation (blue) for the selected day, local solar time');
+  }
+  function updateElectricity() {
+    if (!selected) return;
+    const elec = buildingElectricity(selected, electricityAssumptions);
+    const info = selectionInfo(), y = currentYield(), p = info.p;
+    const usingInstalled = (selected.installedKwp || 0) > 0;
+    const kw = selected.usable ? (usingInstalled ? selected.installedKwp : selected.kw) : 0;
+    const summary = energySummary(kw, y.value, p.month - 1, y.shares);
+    const tariff = +$('tariff').value || 0;
+    const days = daysInMonth(p.month);
+    const dayBalance = hourlyBalance(elec, { month: p.month, dayOfMonth: p.day, solarDailyKwh: summary.monthlyKwh / days, tariff });
+    const annualBalance = annualSolarBalance(elec, { annualSolarKwh: summary.annualKwh, monthlyShares: y.shares, tariff });
+    const fmtInt = value => Math.round(value).toLocaleString('en-US');
+    const pct = fraction => `${Math.round((fraction || 0) * 100)}%`;
+    $('elec-annual').textContent = elec.applicable ? `${fmtInt(elec.annualKwh)} kWh/yr` : '—';
+    $('elec-daily').textContent = elec.applicable ? `${elec.dailyKwh.toFixed(1)} kWh/day` : '—';
+    $('elec-month-label').textContent = `${monthName(p.month)} use (estimated)`;
+    $('elec-month').textContent = elec.applicable ? `${fmtInt(elec.monthlyKwh[p.month - 1])} kWh` : '—';
+    $('elec-coverage').textContent = elec.applicable && kw > 0 ? pct(annualBalance.coverageShare) : '—';
+    const source = elec.source;
+    $('elec-basis').textContent = elec.applicable
+      ? `${elec.basis} ${elec.isPlaceholder ? 'Placeholder regional benchmark — not an Egyptian type-specific figure.' : source ? `Source basis: ${source.basis}.` : ''}${elec.isEdited ? ' User-edited assumptions are active.' : ''} Estimate only — not a metered bill. Chart: gold bars = electricity use, blue bars = solar generation (selected day, local solar time).`
+      : `No electricity estimate: ${elec.basis}`;
+    if (!elec.applicable) {
+      $('elec-balance').textContent = '';
+      $('elec-sources').replaceChildren();
+      $('elec-chart').replaceChildren();
+      elecChartKey = '';
+      return;
+    }
+    const db = dayBalance.daily;
+    let balanceText = `Selected day: use ${db.consumption.toFixed(1)} kWh · solar ${db.solar.toFixed(1)} kWh · self-consumed ${db.selfConsumed.toFixed(1)} kWh · surplus ${db.surplus.toFixed(1)} kWh · shortfall ${db.shortfall.toFixed(1)} kWh · solar covers ${pct(db.coverage)} of use. Annual solar covers ${pct(annualBalance.coverageShare)} of estimated use (${fmtInt(annualBalance.selfConsumedKwh)} kWh self-consumed of ${fmtInt(annualBalance.annualConsumptionKwh)} kWh; surplus ${fmtInt(annualBalance.surplusKwh)} kWh; shortfall ${fmtInt(annualBalance.shortfallKwh)} kWh).`;
+    balanceText += tariff > 0
+      ? ` Self-consumption value ≈ ${fmtInt(annualBalance.savingsEGP)} EGP/yr at ${tariff} EGP/kWh (your tariff; export/feed-in not valued).`
+      : ' Enter your own electricity value above to value self-consumed solar.';
+    $('elec-balance').textContent = balanceText;
+    const sourcesEl = $('elec-sources');
+    sourcesEl.replaceChildren();
+    if (source) {
+      const link = document.createElement('a');
+      link.href = source.url; link.target = '_blank'; link.rel = 'noreferrer';
+      link.textContent = `${source.publisher} (${source.date})`;
+      sourcesEl.append(document.createTextNode(`${elec.isPlaceholder ? 'Placeholder source' : 'Source'}: `), link, document.createTextNode(` — ${source.citation}`));
+    }
+    const key = `${selected.id || selected.name}|${p.month}|${p.day}|${summary.monthlyKwh.toFixed(3)}|${elec.annualKwh.toFixed(3)}|${tariff}`;
+    if (key !== elecChartKey) {
+      elecChartKey = key;
+      renderElectricityChart(dayBalance.consumptionKwh, dayBalance.solarKwh);
+    }
+  }
+  function syncAssumptionInputs() {
+    for (const field of ELECTRICITY_ASSUMPTION_FIELDS) {
+      const input = $(`assump-${field.key}`);
+      if (input && document.activeElement !== input) input.value = String(electricityAssumptions[field.key]);
+    }
+  }
+  function assumptionChanged() {
+    const next = {};
+    for (const field of ELECTRICITY_ASSUMPTION_FIELDS) {
+      const input = $(`assump-${field.key}`);
+      if (input) next[field.key] = Number(input.value);
+    }
+    electricityAssumptions = normalizeAssumptions(next);
+    syncAssumptionInputs();
+    if (selected) updateElectricity();
+    if (!portfolio.classList.contains('hidden')) refreshPortfolio();
+  }
   function updateSavings() {
     if (!selected) return;
     const y = currentYield();
@@ -543,6 +662,7 @@ export function initUI() {
     if (refreshOnly && before === `${selected.installedCount}|${selected.installedKwp}`) return;
     updateAnnual();
     updateSavings();
+    updateElectricity();
   }
   function select(building, installed = { count: 0, kwp: 0, power: 0, efficiency: 22.1 }, refreshOnly = false) {
     if (refreshOnly) { updateInstalled(installed, true); return; }
@@ -652,10 +772,18 @@ export function initUI() {
     if (open) { closeInspector(); closePortfolio(); }
     setControlsOpen(open);
   };
-  const financeChanged = () => updateSavings();
+  const financeChanged = () => { updateSavings(); if (selected) updateElectricity(); };
   for (const id of ['tariff', 'install-cost', 'price-date', 'price-source']) {
     $(id).oninput = financeChanged;
     $(id).onchange = financeChanged;
+  }
+  syncAssumptionInputs();
+  $('elec-assumption-note').textContent = 'Published figures: EEHC 2023/24 derived residential average; Elharidi et al. 2017 office; IOP 2019 hospital; ASEJ 2022 mosque. Flat area, floor height, seasonal factors and the other-use placeholder are editable planning assumptions (Energies 2019 regional EUI). Changes apply to the inspector, ranking, comparison and exported report.';
+  for (const field of ELECTRICITY_ASSUMPTION_FIELDS) {
+    const input = $(`assump-${field.key}`);
+    if (!input) continue;
+    input.oninput = assumptionChanged;
+    input.onchange = assumptionChanged;
   }
   return {
     state, select, setSolar, tick,

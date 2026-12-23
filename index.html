@@ -94,6 +94,38 @@
       </div>
       <div class="metrics"><div><span>Current output</span><strong id="power">0.00 kW</strong></div><div><span>Soiling loss</span><strong id="soiling">0%</strong></div></div>
       <div class="inspector-block"><span>Soiling, rain &amp; cleaning</span><p id="cleaning-status">—</p></div>
+      <div class="inspector-block electricity-block">
+        <span>Electricity use &amp; solar balance</span>
+        <div class="metrics">
+          <div><span>Annual use (estimated)</span><strong id="elec-annual">—</strong></div>
+          <div><span>Daily average</span><strong id="elec-daily">—</strong></div>
+        </div>
+        <div class="metrics">
+          <div><span id="elec-month-label">Selected-month use</span><strong id="elec-month">—</strong></div>
+          <div><span>Solar coverage of use</span><strong id="elec-coverage">—</strong></div>
+        </div>
+        <p id="elec-basis" class="disclaimer">Electricity estimate unavailable.</p>
+        <div id="elec-chart" class="load-chart" role="img" aria-label="Hourly electricity consumption versus solar generation for the selected day"></div>
+        <p id="elec-balance" class="disclaimer"></p>
+        <p id="elec-sources" class="disclaimer"></p>
+        <details id="elec-assumptions" class="assumption-details">
+          <summary>Edit electricity assumptions &amp; sources</summary>
+          <div class="finance-inputs elec-inputs">
+            <label>Residential use (kWh/flat/yr)<input id="assump-householdKwhPerYear" type="number" min="1" step="0.1" /></label>
+            <label>Avg flat area (m²)<input id="assump-flatAreaM2" type="number" min="1" step="1" /></label>
+            <label>Floor height (m)<input id="assump-floorHeightM" type="number" min="1" step="0.1" /></label>
+            <label>Office (kWh/m²/yr)<input id="assump-officeEui" type="number" min="1" step="1" /></label>
+            <label>Hospital (kWh/m²/yr)<input id="assump-hospitalEui" type="number" min="1" step="1" /></label>
+            <label>Mosque (kWh/m²/yr)<input id="assump-mosqueEui" type="number" min="1" step="1" /></label>
+            <label>Other uses (kWh/m²/yr)<input id="assump-otherEui" type="number" min="1" step="1" /></label>
+            <label>Winter factor (×)<input id="assump-winterFactor" type="number" min="0.1" step="0.01" /></label>
+            <label>Spring factor (×)<input id="assump-springFactor" type="number" min="0.1" step="0.01" /></label>
+            <label>Summer factor (×)<input id="assump-summerFactor" type="number" min="0.1" step="0.01" /></label>
+            <label>Autumn factor (×)<input id="assump-autumnFactor" type="number" min="0.1" step="0.01" /></label>
+          </div>
+          <p id="elec-assumption-note" class="disclaimer"></p>
+        </details>
+      </div>
       <div class="finance-inputs">
         <label>Electricity value (EGP/kWh)<input id="tariff" type="number" min="0" step="0.01" placeholder="Enter tariff"></label>
         <label>Installed cost (EGP)<input id="install-cost" type="number" min="0" step="1000" placeholder="Enter cost"></label>

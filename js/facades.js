@@ -10,6 +10,11 @@ const PROFILES = {
   mosque: { winW: 1.05, winH: 2.2, floor: 3.8, bayX: 4.3, bayZ: 4.3, balcony: false, roughness: .5, metalness: .25 },
   church: { winW: 1.0, winH: 2.3, floor: 4.0, bayX: 4.2, bayZ: 4.2, balcony: false, roughness: .4, metalness: .25 },
   restaurant: { winW: 1.7, winH: 1.7, floor: 3.1, bayX: 3.7, bayZ: 3.7, balcony: true, roughness: .3, metalness: .4 },
+  cafe: { winW: 2.3, winH: 1.85, floor: 3.0, bayX: 3.3, bayZ: 3.3, balcony: false, roughness: .28, metalness: .36 },
+  shop: { winW: 2.2, winH: 1.8, floor: 3.2, bayX: 3.5, bayZ: 3.5, balcony: false, roughness: .26, metalness: .38 },
+  market: { winW: 2.5, winH: 1.9, floor: 3.5, bayX: 4.0, bayZ: 4.0, balcony: false, roughness: .38, metalness: .25 },
+  school: { winW: 1.85, winH: 1.45, floor: 3.5, bayX: 4.3, bayZ: 4.3, balcony: false, roughness: .34, metalness: .3 },
+  hospital: { winW: 1.45, winH: 1.5, floor: 3.4, bayX: 3.6, bayZ: 3.6, balcony: false, roughness: .25, metalness: .42 },
   police: { winW: 1.5, winH: 1.5, floor: 3.4, bayX: 4.0, bayZ: 4.0, balcony: false, roughness: .3, metalness: .45 },
   fire: { winW: 1.6, winH: 1.5, floor: 3.3, bayX: 4.0, bayZ: 4.0, balcony: false, roughness: .32, metalness: .42 },
   water: { winW: 1.5, winH: 1.4, floor: 3.6, bayX: 4.2, bayZ: 4.2, balcony: false, roughness: .34, metalness: .42 },
@@ -17,6 +22,53 @@ const PROFILES = {
   theatre: { winW: 1.15, winH: 2.2, floor: 4.0, bayX: 4.2, bayZ: 4.2, balcony: false, roughness: .42, metalness: .3 },
 };
 const FALLBACK = PROFILES.office;
+
+// Hourly fraction of windows lit for each building use (index = local hour 0..23).
+// These are illustrative occupancy/schedule assumptions, not metered surveys.
+const LIT_SCHEDULES = {
+  home: [.22,.16,.12,.10,.10,.12,.18,.24,.18,.12,.10,.10,.12,.12,.14,.20,.34,.56,.72,.74,.70,.62,.50,.34],
+  hotel: [.30,.26,.22,.20,.20,.22,.30,.34,.30,.24,.22,.24,.28,.28,.30,.34,.42,.54,.62,.64,.62,.56,.46,.36],
+  restaurant: [.40,.32,.18,.10,.08,.08,.10,.12,.12,.14,.18,.26,.42,.48,.44,.30,.34,.48,.66,.78,.82,.80,.70,.54],
+  cafe: [.25,.20,.12,.08,.08,.10,.14,.22,.30,.36,.42,.48,.50,.48,.44,.42,.46,.54,.64,.72,.74,.68,.54,.38],
+  shop: [.10,.08,.06,.05,.05,.06,.10,.18,.36,.62,.82,.86,.84,.84,.84,.84,.86,.88,.88,.86,.84,.78,.58,.28],
+  market: [.06,.05,.04,.04,.05,.08,.16,.36,.62,.82,.88,.88,.86,.84,.82,.80,.78,.72,.62,.48,.34,.22,.12,.08],
+  office: [.04,.03,.03,.03,.03,.04,.08,.22,.54,.70,.72,.72,.68,.68,.70,.64,.44,.20,.08,.05,.04,.04,.04,.04],
+  hospital: [.52,.48,.46,.46,.48,.52,.58,.64,.68,.66,.62,.60,.60,.60,.60,.62,.64,.66,.68,.66,.62,.60,.56,.54],
+  school: [.02,.02,.02,.02,.02,.03,.08,.34,.68,.74,.74,.72,.66,.68,.66,.48,.22,.10,.05,.03,.02,.02,.02,.02],
+  mosque: [.12,.10,.10,.12,.34,.46,.24,.14,.12,.14,.30,.52,.58,.46,.26,.16,.18,.36,.58,.66,.52,.30,.18,.14],
+  church: [.06,.05,.05,.05,.06,.08,.10,.12,.16,.18,.16,.14,.14,.14,.16,.18,.24,.38,.56,.64,.52,.32,.16,.10],
+  museum: [.05,.04,.04,.04,.04,.05,.08,.12,.24,.38,.48,.52,.52,.50,.48,.46,.48,.56,.68,.74,.66,.46,.24,.10],
+  theatre: [.05,.04,.04,.04,.04,.05,.08,.12,.24,.38,.48,.52,.52,.50,.48,.46,.48,.56,.68,.74,.66,.46,.24,.10],
+  heritage: [.05,.04,.04,.04,.04,.05,.08,.12,.24,.38,.48,.52,.52,.50,.48,.46,.48,.56,.68,.74,.66,.46,.24,.10],
+  police: [.24,.22,.20,.20,.20,.22,.26,.30,.34,.32,.30,.30,.30,.30,.30,.32,.34,.38,.42,.42,.40,.36,.32,.28],
+  fire: [.24,.22,.20,.20,.20,.22,.26,.30,.34,.32,.30,.30,.30,.30,.30,.32,.34,.38,.42,.42,.40,.36,.32,.28],
+  water: [.24,.22,.20,.20,.20,.22,.26,.30,.34,.32,.30,.30,.30,.30,.30,.32,.34,.38,.42,.42,.40,.36,.32,.28],
+  electricity: [.24,.22,.20,.20,.20,.22,.26,.30,.34,.32,.30,.30,.30,.30,.30,.32,.34,.38,.42,.42,.40,.36,.32,.28],
+};
+const LIGHT_GROUP = {
+  home: 'home', hotel: 'hospitality', restaurant: 'hospitality', cafe: 'hospitality',
+  shop: 'retail', market: 'retail', office: 'office',
+  school: 'civic', hospital: 'civic', police: 'civic', fire: 'civic', water: 'civic', electricity: 'civic',
+  mosque: 'worship', church: 'worship', museum: 'worship', theatre: 'worship', heritage: 'worship',
+};
+const LIT_COLORS = {
+  home: 0xffb45e, hotel: 0xffcb84, restaurant: 0xffbe6d, cafe: 0xffc078, shop: 0xffdc9f, market: 0xffd596,
+  office: 0xcfe2ff, school: 0xfff0cc, hospital: 0xd8ecff, mosque: 0xffd28a, church: 0xffd28a,
+  museum: 0xffc98a, theatre: 0xffc98a, heritage: 0xffc98a, police: 0xdde8ff, fire: 0xcfe0ff,
+  water: 0xdde8ff, electricity: 0xdde8ff,
+};
+
+export function litFraction(kind, hour) {
+  const schedule = LIT_SCHEDULES[kind] || LIT_SCHEDULES.office;
+  const h = ((Math.floor(Number.isFinite(hour) ? hour : 0) % 24) + 24) % 24;
+  return schedule[h];
+}
+
+function hash01(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return ((h >>> 0) % 100000) / 100000;
+}
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -31,8 +83,8 @@ const material = (key, make) => { if (!matCache.has(key)) matCache.set(key, make
 
 function windowMaterial(kind, detailColor) {
   return material(`window:${kind}:${detailColor}`, () => {
-    const base = new THREE.Color(kind === 'hotel' || kind === 'office' ? 0x315463 : detailColor);
-    const glass = base.lerp(new THREE.Color(0x7aa5ad), kind === 'office' || kind === 'hotel' ? .3 : .16);
+    const base = new THREE.Color(kind === 'hotel' || kind === 'office' || kind === 'hospital' ? 0x315463 : detailColor);
+    const glass = base.lerp(new THREE.Color(0x7aa5ad), kind === 'office' || kind === 'hotel' || kind === 'hospital' ? .3 : .16);
     const profile = PROFILES[kind] || FALLBACK;
     return new THREE.MeshStandardMaterial({
       color: glass, roughness: profile.roughness, metalness: profile.metalness,
@@ -41,12 +93,29 @@ function windowMaterial(kind, detailColor) {
   });
 }
 
+function litWindowMaterial(group) {
+  return material(`lit-window:${group}`, () => new THREE.MeshBasicMaterial({
+    color: 0xffffff, transparent: true, opacity: .95, blending: THREE.AdditiveBlending,
+    depthWrite: false, toneMapped: false,
+  }));
+}
+
 // Collects facade instances across the whole city, then builds one InstancedMesh
-// per window material plus shared balcony slab/rail batches.
+// per window material, additive lit-window overlay batches, and shared balcony batches.
 export function createFacadeBatch() {
   const windowBatches = new Map();
+  const litBatches = new Map();
   const slabs = [], rails = [];
-  const dummy = new THREE.Object3D(), worldMatrix = new THREE.Matrix4();
+  const dummy = new THREE.Object3D(), worldMatrix = new THREE.Matrix4(), color = new THREE.Color();
+  let lastHour = null, lastFade = -1;
+
+  function litBatchFor(kind) {
+    const group = LIGHT_GROUP[kind] || 'office';
+    if (!litBatches.has(group)) {
+      litBatches.set(group, { group, matrices: [], keys: [], bright: [], baseR: [], baseG: [], baseB: [], kinds: [], mesh: null });
+    }
+    return litBatches.get(group);
+  }
 
   function add(body, data, detailColor) {
     const profile = PROFILES[data.kind] || FALLBACK;
@@ -60,6 +129,8 @@ export function createFacadeBatch() {
     const key = `${data.kind}:${detailColor}`;
     if (!windowBatches.has(key)) windowBatches.set(key, { kind: data.kind, detailColor, matrices: [] });
     const batch = windowBatches.get(key);
+    const lit = litBatchFor(data.kind);
+    color.setHex(LIT_COLORS[data.kind] || 0xffd29a);
 
     const sides = [
       { count: colsX, side: 1, rot: 0 },
@@ -74,15 +145,28 @@ export function createFacadeBatch() {
       if (y > h / 2 - .6) continue;
       for (const cfg of sides) {
         for (let col = 0; col < cfg.count; col++) {
+          let px, pz;
           if (cfg.rot === 0 || cfg.rot === Math.PI) {
-            dummy.position.set(-w / 2 + (col + .5) * w / cfg.count, y, cfg.side * (d / 2 + .045));
+            px = -w / 2 + (col + .5) * w / cfg.count; pz = cfg.side * (d / 2 + .045);
           } else {
-            dummy.position.set(cfg.side * (w / 2 + .045), y, -d / 2 + (col + .5) * d / cfg.count);
+            px = cfg.side * (w / 2 + .045); pz = -d / 2 + (col + .5) * d / cfg.count;
           }
+          dummy.position.set(px, y, pz);
           dummy.rotation.set(0, cfg.rot, 0);
           dummy.scale.set(winW, winH, 1);
           dummy.updateMatrix();
           batch.matrices.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+
+          const ox = cfg.rot === 0 || cfg.rot === Math.PI ? px : cfg.side * (w / 2 + .068);
+          const oz = cfg.rot === 0 || cfg.rot === Math.PI ? cfg.side * (d / 2 + .068) : pz;
+          dummy.position.set(ox, y, oz);
+          dummy.scale.set(winW * .86, winH * .86, 1);
+          dummy.updateMatrix();
+          lit.matrices.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+          lit.keys.push(hash01(`${data.id}:${n}`));
+          lit.bright.push(.62 + .38 * hash01(`${data.id}:b:${n}`));
+          lit.baseR.push(color.r); lit.baseG.push(color.g); lit.baseB.push(color.b);
+          lit.kinds.push(data.kind);
           n++;
         }
       }
@@ -134,6 +218,21 @@ export function createFacadeBatch() {
       windows.computeBoundingSphere();
       scene.add(windows); meshes.push(windows);
     }
+    for (const batch of litBatches.values()) {
+      if (!batch.matrices.length) continue;
+      const lit = new THREE.InstancedMesh(geometry('window'), litWindowMaterial(batch.group), batch.matrices.length);
+      lit.name = `Lit windows (${batch.group})`;
+      batch.matrices.forEach((m, i) => lit.setMatrixAt(i, m));
+      lit.instanceMatrix.needsUpdate = true;
+      const colors = new Float32Array(batch.matrices.length * 3);
+      lit.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+      lit.castShadow = false;
+      lit.computeBoundingSphere();
+      lit.userData.litWindows = true;
+      lit.userData.lightGroup = batch.group;
+      batch.mesh = lit;
+      scene.add(lit); meshes.push(lit);
+    }
     if (slabs.length) {
       const slabMat = material('balcony-slab', () => new THREE.MeshStandardMaterial({
         color: 0xa29a8b, roughness: .86, metalness: .03,
@@ -156,5 +255,25 @@ export function createFacadeBatch() {
     return meshes;
   }
 
-  return { add, build };
+  // Brightness fades in with darkness; the fraction of lit windows follows the hour schedule.
+  function setHour(hour, darkness = 1) {
+    const h = ((Math.floor(hour) % 24) + 24) % 24;
+    const fade = Math.max(0, Math.min(1, (darkness - .08) / .42));
+    if (h === lastHour && Math.abs(fade - lastFade) < .015) return;
+    lastHour = h; lastFade = fade;
+    for (const batch of litBatches.values()) {
+      if (!batch.mesh || !batch.mesh.instanceColor) continue;
+      const arr = batch.mesh.instanceColor.array;
+      const count = batch.matrices.length;
+      for (let i = 0; i < count; i++) {
+        const on = fade > 0 && batch.keys[i] < litFraction(batch.kinds[i], h) ? fade * batch.bright[i] : 0;
+        arr[i * 3] = batch.baseR[i] * on;
+        arr[i * 3 + 1] = batch.baseG[i] * on;
+        arr[i * 3 + 2] = batch.baseB[i] * on;
+      }
+      batch.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  return { add, build, setHour };
 }

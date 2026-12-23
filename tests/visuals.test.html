@@ -54,7 +54,7 @@
         const info = o.userData.building;
         return info && o.geometry?.type === 'BoxGeometry' && o.geometry.parameters.height === info.h;
       });
-      let balconied = 0, windowInstances = 0, expectedWindows = 0, windowMeshes = 0;
+      let balconied = 0, windowInstances = 0, litInstances = 0, expectedWindows = 0, windowMeshes = 0;
       const windowMaterials = new Set(), windowProfiles = new Set();
       for (const body of bodies) {
         const facade = body.userData.facade;
@@ -66,8 +66,15 @@
         expectedWindows += facade.windowCount;
       }
       assert(Array.isArray(city.facadeMeshes), 'city should expose batched facade meshes for LOD');
+      const litBatches = city.facadeMeshes.filter(mesh => mesh.userData?.litWindows);
+      assert(litBatches.length >= 4 && litBatches.length <= 6, `expected additive lit-window batches per schedule group, got ${litBatches.length}`);
       for (const mesh of city.facadeMeshes) {
         assert(mesh.isInstancedMesh, 'facade batches should be instanced meshes');
+        if (mesh.userData?.litWindows) {
+          litInstances += mesh.count;
+          assert(mesh.material.isMeshBasicMaterial && mesh.material.blending === THREE.AdditiveBlending && mesh.material.transparent, 'lit windows should be additive transparent overlays');
+          continue;
+        }
         if (mesh.geometry?.type === 'PlaneGeometry') {
           windowMeshes++;
           windowInstances += mesh.count;
@@ -76,12 +83,58 @@
         }
       }
       assert(bodies.length >= 60, `only ${bodies.length} bodies`);
+      assert(bodies.length === 652, `expected 652 building bodies, got ${bodies.length}`);
       assert(balconied >= 10, `only ${balconied} buildings have balconies`);
-      assert(windowMeshes >= 4 && windowMeshes <= 20, `expected city-wide batched window meshes, got ${windowMeshes}`);
+      assert(windowMeshes >= 4 && windowMeshes <= 24, `expected city-wide batched window meshes, got ${windowMeshes}`);
       assert(windowInstances === expectedWindows, `window instances ${windowInstances} != facade count ${expectedWindows}`);
+      assert(litInstances === expectedWindows, `lit overlay instances ${litInstances} != facade count ${expectedWindows}`);
       assert(city.facadeMeshes.some(m => /balcon/i.test(m.name)), 'batched balcony meshes missing');
       assert(windowMaterials.size >= 4, `expected varied window materials, got ${windowMaterials.size}`);
-      assert(windowProfiles.size >= 4, `expected varied facade profiles, got ${windowProfiles.size}`);
+      assert(windowProfiles.size >= 8, `expected new varied facade profiles, got ${windowProfiles.size}`);
+    });
+
+    test('Phase 11 night lighting instanced lamps, warm pools and hour/type-varied windows', () => {
+      const scene = new THREE.Scene();
+      const city = createCity(scene);
+      const lamps = city.streetLamps;
+      assert(lamps && lamps.count >= 500, `expected dense street lamps, got ${lamps?.count}`);
+      for (const mesh of [lamps.poles, lamps.bulbs, lamps.pools, lamps.halos]) {
+        assert(mesh?.isInstancedMesh && mesh.count === lamps.count, 'lamps should be instanced meshes sharing fixture count');
+      }
+      const poolMat = lamps.pools.material, haloMat = lamps.halos.material;
+      assert(poolMat.map?.isTexture && poolMat.blending === THREE.AdditiveBlending && poolMat.transparent, 'lamp pools need an additive glow texture');
+      assert(poolMat.userData.nightOpacity > 0 && haloMat.userData.nightOpacity > 0, 'lamp glow opacity metadata missing');
+      const pointLights = city.nightLights.filter(light => light.isLight);
+      assert(pointLights.length === 8, `expected 8 real point lights, got ${pointLights.length}`);
+      const litBatches = city.facadeMeshes.filter(mesh => mesh.userData?.litWindows);
+      const brightness = mesh => {
+        const arr = mesh.instanceColor?.array || [];
+        let sum = 0; for (let i = 0; i < arr.length; i++) sum += arr[i];
+        return sum;
+      };
+      const byGroup = () => new Map(litBatches.map(mesh => [mesh.userData.lightGroup, brightness(mesh)]));
+      city.setNight(12, 0);
+      assert(litBatches.every(mesh => brightness(mesh) === 0), 'lit windows should be off in daylight');
+      city.setNight(11, 1);
+      const daytime = byGroup();
+      city.setNight(20, 1);
+      const evening = byGroup();
+      assert(evening.size >= 5 && [...evening.values()].some(value => value > 0), 'windows should be lit in the evening');
+      assert(evening.get('office') < daytime.get('office') * .25, 'offices should be mostly dark in the evening');
+      city.setNight(2, 1);
+      const late = byGroup();
+      assert(late.get('office') < daytime.get('office') * .15, 'offices should be mostly dark late at night');
+      assert(late.get('retail') < evening.get('retail') * .35, 'shops should dim late at night');
+      assert(evening.get('home') > 0 && late.get('home') > 0 && late.get('home') < evening.get('home') * .5, 'homes should be bright in the evening and dimmer late at night');
+      city.setNight(20, 1);
+      assert(city.waterMaterial.emissive.getHex() !== 0, 'Nile should gain a readable night emissive lift');
+      city.setNight(12, 0);
+      assert(city.waterMaterial.emissive.getHex() === 0, 'Nile emissive should clear in daylight');
+      const details = city.pickables.filter(o => o.geometry?.type === 'BoxGeometry' && o.geometry.parameters.height === 1 && o.userData.building);
+      assert(details.length >= 80, `expected recognisable shop/hotel/civic detail meshes, got ${details.length}`);
+      assert(new Set(details.map(o => o.geometry.uuid)).size === 1, 'building details should share one unit-box geometry');
+      const facadeMesh = city.facadeMeshes.find(mesh => mesh.userData?.litWindows);
+      assert(facadeMesh.count > 100, 'lit window overlays should cover the city');
     });
 
     test('Phase 5 soft shadow light covers the mapped scene', () => {
@@ -129,6 +182,26 @@
       assert(light.intensity < .1, 'night lights should be off by day');
       assert(day.phase !== night.phase || day.illumination !== night.illumination || !day.visible, 'moon state should update with date/hour');
       assert(fullDay > 0, 'unused');
+    });
+
+    test('Phase 11 sun update brightens night fill and fades glow materials with darkness', () => {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color();
+      const glowMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 });
+      glowMat.userData.nightOpacity = .6;
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glowMat);
+      const sun = createSun(scene, [glow], { center: new THREE.Vector3() });
+      const night = sun.update(6, 0, 21, clear, 2026);
+      assert(night && night.darkness > .99 && night.altitude < 0, 'sun.update should return darkness/altitude at night');
+      assert(Math.abs(glowMat.opacity - .6) < 1e-6, `glow opacity at night ${glowMat.opacity}`);
+      const hemi = scene.children.find(c => c.isHemisphereLight);
+      const fills = scene.children.filter(c => c.isDirectionalLight && !c.castShadow);
+      assert(hemi.intensity > .5, `night hemisphere light too dim: ${hemi.intensity}`);
+      assert(fills.length >= 2 && fills.some(l => l.intensity > .5), 'night fill light missing or too dim');
+      const day = sun.update(6, 12, 21, clear, 2026);
+      assert(day.darkness < .05 && day.altitude > .5, 'sun.update should return daylight');
+      assert(glowMat.opacity < .05, `glow opacity should fade by day: ${glowMat.opacity}`);
+      assert(fills.every(l => l.intensity < .05), 'night fill lights should be off by day');
     });
 
     const failed = out.filter(line => line.startsWith('FAIL'));

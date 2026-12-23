@@ -37,12 +37,21 @@ Everything is an indicative planning model, not a structural, financial or engin
 | --- | --- |
 | ![Post-load offline state with Retry buttons and PVGIS fallback](docs/audit/phase8-offline.png) | ![Cold offline slow-load message naming jsDelivr](docs/audit/phase8-cold-offline.png) |
 
-More captures live in `docs/audit/` (landmarks, weather presets, facades, traffic, tour, report, ranking, slow loading, WebGL error).
+| Dense downtown, day | Dense downtown, night |
+| --- | --- |
+| ![Dense downtown infill in daylight](docs/audit/buildings-phase11-day-downtown.png) | ![Dense downtown at night with warm street lamps and lit windows](docs/audit/buildings-phase11-night-downtown.png) |
+
+| New OSM home, day | New OSM home, night |
+| --- | --- |
+| ![New OSM home close-up in daylight](docs/audit/buildings-phase11-day-new-home.png) | ![New OSM home close-up at night with lit windows and lamp pools](docs/audit/buildings-phase11-night-new-home.png) |
+
+More captures live in `docs/audit/` (landmarks, weather presets, facades, traffic, tour, report, ranking, slow loading, WebGL error, Phase 11 day/night pairs).
 
 ## Features
 
-- **Real geography.** Central-Cairo window (30.0385–30.0605 N, 31.213–31.243 E) built from OpenStreetMap: Nile branches and shoreline, roads, bridges, parks, lamps, trees, 329 OSM building footprints as oriented-box approximations, Cairo Tower and landmarks, plus 7 clearly labelled illustrative service buildings (336 buildings total).
-- **Sun, sky and time.** Non-leap 365-day calendar; hour, day, month and day-of-month controls; play/pause and time-lapse speed; sun position, day length, sky/light colour transition, shadows, night sky, moon phase and street lamps.
+- **Real geography and dense city.** Central-Cairo window (30.0385–30.0605 N, 31.213–31.243 E) built from OpenStreetMap: Nile branches and shoreline, roads, bridges, parks, lamps, trees, 645 OSM building footprints as oriented-box approximations, Cairo Tower and landmarks, plus 7 clearly labelled illustrative service buildings (652 buildings total). The Phase 11 infill adds 316 OSM buildings (homes, offices, a hospital, schools and shops) with recognisable accents for homes, shops, hotels, cafes, restaurants, hospitals, churches and schools; heights without OSM tags are labelled `approximate estimate`.
+- **Sun, sky and time.** Non-leap 365-day calendar; hour, day, month and day-of-month controls; play/pause and time-lapse speed; sun position, day length, sky/light colour transition, shadows, night sky, moon phase, 938 street-lamp fixtures with instanced warm pools, and additive lit-window batches that follow type/hour schedules (homes bright in the evening, offices mostly dark at night, retail/restaurants lit late).
+- **Electricity use and solar balance.** Estimated daily, monthly and annual electricity use by building use, size and season: homes use estimated flats × an Egyptian household average, other uses use editable EUIs with cited sources and a clearly marked regional placeholder where no Egyptian benchmark exists. The inspector shows an hourly consumption-vs-solar chart, self-consumption coverage, surplus/shortfall and savings (only when the user enters a tariff); the same estimates feed ranking, comparison and the exported report.
 - **Weather.** Live / forecast / historical Open-Meteo data through the local server with date and range checks, plus Clear, Cloudy, Dusty wind and Rain presets for scene effects and power physics.
 - **Roof planning.** Hover a roof to see its slot grid, click to select, place panels on usable slots or use **Add roof layout**; blocked slots come from modelled rooftop equipment; capacity is capped; selected roof can be cleared.
 - **Solar intelligence.** Potential vs installed system, suitability reasons, geometric shading status, monthly/annual energy with PVGIS or the labelled 1,500 kWh/kWp/year fallback, soiling and cleaning schedule with rain effects.
@@ -85,16 +94,17 @@ Plain JavaScript ES modules and Three.js r170 (via CDN import map). `js/main.js`
 | --- | --- |
 | `index.html`, `css/style.css` | Interface markup, loading overlay, styles, responsive/touch layout |
 | `js/main.js` | Scene bootstrap, wiring, frame loop, presets, tour, project-selection focus, sound UI, quality and LOD |
-| `js/cairo-data.js` | Committed OSM extract for the central-Cairo window (roads, bridges, Nile, 336 buildings (329 OSM, 7 illustrative), parks, trees, lamps, landmarks) |
+| `js/cairo-data.js` | Committed OSM extract for the central-Cairo window (roads, bridges, Nile, 652 buildings (645 OSM, 7 illustrative), parks, trees, lamps, landmarks) |
 | `js/geography.js` | Local projection (1 unit = 1 m, +X east, −Z north), window bounds, polygon area, building descriptions |
-| `js/city.js` | Builds ground, water, roads, bridges, buildings, tower, parks, trees, palms, lamps; shared material/geometry caches; animated water |
-| `js/facades.js` | Facade window/balcony profile per building kind; batches all windows city-wide into instanced meshes |
+| `js/city.js` | Builds ground, water, roads, bridges, buildings, tower, parks, trees, palms, 938 street-lamp fixtures; shared material/geometry caches; building accents; night lighting state; animated water |
+| `js/facades.js` | Facade window/balcony profile per building kind; batches windows, 6 additive lit-window batches and balconies city-wide into instanced meshes; hourly lit schedules |
 | `js/materials.js` | Cached procedural PBR materials and in-code textures |
 | `js/sun.js` | Sun position, day length, lighting/sky colour, moon phase/direction, stars, shadow toggle |
 | `js/calendar.js` | Non-leap month lengths, names, day-of-year conversions |
 | `js/solar.js` | Shared constants, tilted-plane sun incidence, monthly shares, energy summary, cleaning date, roof suitability |
 | `js/panels.js` | Panel geometry, roof slot grid, pointer hover/click placement, shading rays, per-panel power and energy |
-| `js/investor.js` | Pure ranking and comparison calculations |
+| `js/investor.js` | Pure ranking and comparison calculations, including electricity use and solar balance |
+| `js/electricity.js` | Pure electricity estimates, cited sources, editable assumptions, hourly load profiles, consumption-vs-solar balance |
 | `js/weather.js` | Weather presets, Open-Meteo payload normalisers, summaries and physics inputs |
 | `js/weather-effects.js` | Clouds (instanced), rain, dust, fog and tint effects |
 | `js/traffic.js` | Procedural vehicles, routes and timed traffic signals |
@@ -103,7 +113,7 @@ Plain JavaScript ES modules and Three.js r170 (via CDN import map). `js/main.js`
 | `js/quality.js` | Pure LOD and quality policy (`FACADE_LOD_DISTANCE = 2400`, DPR, shadows) |
 | `js/tour.js` | Camera presets and pure guided-tour state |
 | `js/report.js` | Pure Markdown report builder and filename |
-| `js/ui.js` | State, controls, weather/PVGIS loading, inspector, finance, soiling/cleaning, rankings/compare, report download |
+| `js/ui.js` | State, controls, weather/PVGIS loading, inspector, electricity estimates/assumptions/chart, finance, soiling/cleaning, rankings/compare, report download |
 | `server.py` | Static server and `/api/weather`, `/api/pvgis` proxies with validation and caching |
 | `tests/` | Browser HTML unit tests, Python server tests, Playwright HTML test runner |
 | `docs/` | Progress log, data sources, performance, credits, code guide, future features, audit captures |
@@ -112,17 +122,20 @@ For a module-by-module walkthrough, data flow, common edits and pitfalls, see [d
 
 ## Data sources and attribution
 
-- **OpenStreetMap contributors** — map geometry in `js/cairo-data.js`, © OpenStreetMap contributors, ODbL 1.0. The 329 OSM footprints are stored as oriented-box approximations and heights are approximate; 7 service/demo buildings and all procedural trees, lamps, traffic, people, birds and sound are team-authored simulation. Attribution appears in the UI footer, inspector and exported reports.
+- **OpenStreetMap contributors** — map geometry in `js/cairo-data.js`, © OpenStreetMap contributors, ODbL 1.0. The 645 OSM footprints are stored as oriented-box approximations and heights are approximate; 7 service/demo buildings, procedural street-lamp fixtures and all procedural trees, traffic, people, birds, light pools and sound are team-authored simulation. Attribution appears in the UI footer, inspector and exported reports.
 - **Open-Meteo** — weather forecasts, history and current conditions (data CC BY 4.0; free API terms for non-commercial use). Attribution link appears in the controls panel and reports.
 - **PVGIS v5.3 (European Commission JRC)** — annual and monthly PV yield when available; the 1,500 kWh/kWp/year fallback is an admitted assumption, not PVGIS data.
+- **Electricity benchmarks** — EEHC Annual Report 2023/2024 (residential subscriber average), Elharidi et al. 2017 (office), IOP Conference Series 2019 (hospital), Alexandria Engineering Journal 2022 (mosque) and Energies 2019 (regional placeholder for other uses). Citations, dates, URLs and model boundaries are shown in the inspector/report and detailed in [docs/data-sources.md](docs/data-sources.md).
 - **Three.js r170 + OrbitControls** (MIT, jsDelivr CDN); **DM Mono, Manrope, Playfair Display** (SIL OFL 1.1, Google Fonts CDN). All other textures, geometry and audio are generated in code.
 
 Full details, licences and the model boundary notes are in [docs/credits.md](docs/credits.md) and [docs/data-sources.md](docs/data-sources.md).
 
 ## Assumptions and limitations
 
-- **Model, not survey.** Buildings are oriented-box approximations of OSM footprints; many heights are estimates from storeys or nearby context. Roof obstacles are a small modelled set (tanks, stair bulkheads, domes etc.), not real rooftop surveys. Verify access, structure, shading, permits and installer quotes on site.
+- **Model, not survey.** Buildings are oriented-box approximations of OSM footprints; 554 of 645 OSM heights are deterministic estimates without an OSM height/levels tag and are labelled `approximate estimate`. Roof obstacles are a small modelled set (tanks, stair bulkheads, domes etc.), not real rooftop surveys. Verify access, structure, shading, permits and installer quotes on site.
 - **Yield.** Annual output uses a constant kWh/kWp/year factor (PVGIS when the upstream service responds, otherwise the 1,500 fallback) with a clear-sky monthly share curve, not an hourly bankable simulation. PVGIS live upstream was unavailable (maintenance 502) during the final test window; the success path was verified only against a mocked response.
+- **Electricity estimates.** Electricity use is an editable planning estimate, not a metered bill. Homes use estimated flats (gross floor area ÷ average flat area) × the EEHC-derived residential average per subscriber, not a metered household; the other-use EUI (96 kWh/m²/yr) is a regional placeholder because no Egyptian type-specific benchmark was found for hotels, schools, restaurants, cafes, markets or shops. Hourly load shapes and seasonal multipliers are illustrative assumptions; monthly values sum to the annual estimate. Solar balance assumes no battery and no export payment, and savings are shown only when the user enters a tariff. Night lit-window schedules and lamp placement are illustrative, not a survey of Cairo lighting.
+- **Night lighting.** 938 lamp fixtures (46 mapped + procedural spacing along road/bridge centrelines) render as 4 instanced meshes plus 8 point lights; windows use 6 additive lit-window batches. There is no per-lamp or per-window real light source; pools/halos are additive textures.
 - **Instantaneous power** is a simplified model (0.4 kWp panels, 18° south tilt, 1.72 × 1.05 m, incidence, cloud, dust, simple temperature factor, soiling/rain). It is not validated against metered installations.
 - **Weather** is snapshot-based for the selected date/hour. Rain cleaning and dust accumulation are illustrative; soiling starts at 2.5% and grows 0.018%/day with a 10% cleaning threshold unless the user resets it.
 - **Finance** reports gross avoided-energy value and simple payback only. No tariffs are built in; taxes, degradation, maintenance, financing, export compensation, time-of-use and self-consumption are excluded.
@@ -137,6 +150,8 @@ Measured before/after Phase 8 optimisations on an RTX 3050 laptop (Brave headles
 
 After adding 250 OSM buildings (Phase 10, 86 -> 336 roofs), same-camera before/after screenshots are `docs/audit/buildings-before-overview.png` and `docs/audit/buildings-after-overview.png` (plus downtown, Zamalek, Dokki and Garden City). Overview draw calls rose 1,066 -> 1,572, close-up high triangles 191,246 -> 634,278 and overview heap 20.6 -> 29.7 MB, while measured FPS stayed at the ~120 Hz cap and `body.ready` changed 3,204 -> 3,073 ms in a single run. No FPS drop was observed on the RTX 3050; weaker GPUs may notice the higher draw-call and facade-triangle counts. Raw captures: `docs/audit/buildings-perf-before.json`, `docs/audit/buildings-perf-after.json`; details in [docs/performance.md](docs/performance.md).
 
+After Phase 11 (336 -> 652 roofs plus night lighting; same capture method), overview draw calls rose 1,572 -> 2,335, triangles 64,234 -> 173,662 and heap 40.2 -> 109.4 MB; `body.ready` changed 3,239 -> 3,382 ms. Measured FPS fell from the ~120 Hz cap to 84.8 overview, 104.1 downtown and 111.1 close high, with low quality still 120.7 FPS at 562 calls; median frame time stayed 8.4 ms or lower. Same-camera captures: `docs/audit/buildings-phase11-day-*.png` / `buildings-phase11-night-*.png` (overview, downtown, new-home, Nile) and `docs/audit/buildings-perf-phase11-{before,after}.json`. Measured FPS remained above 84 on the RTX 3050; weaker GPUs may notice the higher draw calls, triangles and memory, so low quality remains the mitigation. Details in [docs/performance.md](docs/performance.md).
+
 ## Tests and CI
 
 ```bash
@@ -144,11 +159,11 @@ After adding 250 OSM buildings (Phase 10, 86 -> 336 roofs), same-camera before/a
 python -m unittest discover -s tests -p "test_*.py"
 
 # Start the server in another terminal first: python server.py
-# Browser unit tests (all 10 HTML files; needs Playwright + Chromium/Brave)
+# Browser unit tests (all 11 HTML files; needs Playwright + Chromium/Brave)
 node tests/run-html-tests.cjs
 ```
 
-Test files cover investor ranking/comparison (10 checks), panels (11), solar (7), sun (8), weather (12), visuals (6), calendar (3), living city (7), geography (20) and performance/quality (5). The HTML runner accepts `SUNPATH_URL` (default `http://localhost:8000`) and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+Test files cover investor ranking/comparison/report/electricity (10 checks), electricity model and sources (8), panels (11), solar (7), sun (8), weather (12), visuals/night lighting (8), calendar (3), living city (7), geography/overlap/dense infill (21) and performance/quality (6). The HTML runner accepts `SUNPATH_URL` (default `http://localhost:8000`) and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
 
 GitHub Actions workflow `.github/workflows/ci.yml` runs on push, pull request and manual dispatch: Python 3.12 + Node 20 on `ubuntu-24.04`, installs Playwright 1.52.0 Chromium, runs the Python tests, starts `server.py` with a readiness check and runs `tests/run-html-tests.cjs`.
 
@@ -176,8 +191,8 @@ CSCI452 Computer Graphics — Nile University, Fall 2026.
 ## More documentation
 
 - [docs/code-guide.md](docs/code-guide.md) — module-by-module guide, data flow, common changes, pitfalls
-- [docs/data-sources.md](docs/data-sources.md) — OSM extraction, weather, PVGIS and model boundaries
-- [docs/performance.md](docs/performance.md) — Phase 8 measurements and optimisations
+- [docs/data-sources.md](docs/data-sources.md) — OSM extraction, weather, PVGIS, electricity benchmarks and model boundaries
+- [docs/performance.md](docs/performance.md) — Phase 8/10/11 measurements and optimisations
 - [docs/credits.md](docs/credits.md) — third-party code, fonts, data and procedural assets
 - [docs/future-features.md](docs/future-features.md) — ranked ideas not built
 - [docs/PROGRESS.md](docs/PROGRESS.md) — phase-by-phase evidence log

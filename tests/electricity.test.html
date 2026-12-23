@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>electricity.js checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import {
+      ELECTRICITY_SOURCES, ELECTRICITY_DEFAULTS, ELECTRICITY_ASSUMPTION_FIELDS,
+      normalizeAssumptions, createElectricityAssumptions, assumptionsEdited,
+      hourlyLoadProfile, buildingElectricity, hourlyBalance, annualSolarBalance,
+    } from '../js/electricity.js';
+    import { sunPosition } from '../js/sun.js';
+    import { daysInMonth } from '../js/calendar.js';
+    import { CAIRO_DATA } from '../js/cairo-data.js';
+
+    const out = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+    const test = (name, fn) => { try { fn(); out.push(`PASS ${name}`); } catch (e) { out.push(`FAIL ${name}: ${e.message}`); } };
+    const sum = list => list.reduce((total, value) => total + value, 0);
+    const defaults = createElectricityAssumptions();
+
+    test('published electricity sources carry dates, citations and URLs', () => {
+      for (const id of ['residential', 'office', 'hospital', 'mosque', 'other']) {
+        const s = ELECTRICITY_SOURCES[id];
+        assert(s && s.id === id, `missing source ${id}`);
+        assert(s.citation && s.citation.length > 40, `${id} citation too short`);
+        assert(s.publisher && s.date && s.basis, `${id} metadata missing`);
+        assert(/^https?:\/\//.test(s.url), `${id} URL missing`);
+      }
+      assert(/EEHC/i.test(ELECTRICITY_SOURCES.residential.publisher) && /2023\/2024/.test(ELECTRICITY_SOURCES.residential.date), 'residential source should be EEHC 2023/2024');
+      assert(/not a metered household/i.test(ELECTRICITY_SOURCES.residential.basis), 'residential average must be labelled derived aggregate');
+      assert(/10\.1016\/j\.enbuild\.2017\.10\.035/.test(ELECTRICITY_SOURCES.office.citation), 'office DOI missing');
+      assert(/10\.1088\/1755-1315\/397\/1\/012006/.test(ELECTRICITY_SOURCES.hospital.citation), 'hospital DOI missing');
+      assert(/10\.1016\/j\.asej\.2022\.101997/.test(ELECTRICITY_SOURCES.mosque.citation), 'mosque DOI missing');
+      assert(/placeholder/i.test(ELECTRICITY_SOURCES.other.basis), 'other-use source must be labelled placeholder');
+      assert(ELECTRICITY_ASSUMPTION_FIELDS.length >= 10 && ELECTRICITY_ASSUMPTION_FIELDS.some(f => f.kind === 'assumption'), 'assumption field metadata missing');
+    });
+
+    test('assumptions stay editable and invalid values fall back to labelled defaults', () => {
+      assert(near(defaults.householdKwhPerYear, 1840.7) && defaults.flatAreaM2 === 95 && defaults.floorHeightM === 3.1, 'residential defaults wrong');
+      assert(near(defaults.officeEui, 202) && near(defaults.hospitalEui, 596) && near(defaults.mosqueEui, 69) && near(defaults.otherEui, 96), 'EUI defaults wrong');
+      assert(defaults.winterFactor > 0 && defaults.summerFactor > defaults.winterFactor, 'seasonal assumptions wrong');
+      assert(!assumptionsEdited(defaults), 'defaults should not be flagged edited');
+      assert(assumptionsEdited({ ...defaults, flatAreaM2: 100 }), 'changed assumption should be flagged edited');
+      const clean = normalizeAssumptions({ householdKwhPerYear: -5, flatAreaM2: 'abc', officeEui: 250, summerFactor: 1.25, winterFactor: 0 });
+      assert(near(clean.householdKwhPerYear, defaults.householdKwhPerYear), 'invalid household value should fall back');
+      assert(clean.flatAreaM2 === 95 && near(clean.officeEui, 250) && near(clean.summerFactor, 1.25) && near(clean.winterFactor, defaults.winterFactor), 'normalization kept wrong values');
+    });
+
+    test('homes use estimated flats × Egyptian household average with seasonal months', () => {
+      const home = { name: 'Test home', kind: 'home', type: 'home', w: 20, d: 15, h: 9.3, area: 300, roof: {} };
+      const e = buildingElectricity(home);
+      assert(e.applicable, 'home should have an estimate');
+      assert(e.floors === 3, `expected 3 floors, got ${e.floors}`);
+      assert(near(e.grossAreaM2, 900), `gross area ${e.grossAreaM2}`);
+      const flats = Math.round(900 / defaults.flatAreaM2);
+      assert(e.flats === flats && flats === 9, `flats ${e.flats}`);
+      assert(near(e.annualKwh, flats * 1840.7), `annual ${e.annualKwh}`);
+      assert(near(e.dailyKwh, e.annualKwh / 365), 'daily mismatch');
+      assert(e.monthlyKwh.length === 12 && near(sum(e.monthlyKwh), e.annualKwh, 1e-6), 'monthly sum should equal annual');
+      assert(e.monthlyKwh[6] > e.monthlyKwh[0] * 1.2, 'summer months should exceed winter months');
+      assert(e.sourceId === 'residential' && e.source === ELECTRICITY_SOURCES.residential && !e.isPlaceholder, 'home source label wrong');
+      assert(e.isAssumption && /flat/i.test(e.basis), 'home basis should mention estimated flats');
+      const custom = buildingElectricity(home, { ...defaults, householdKwhPerYear: 2000, flatAreaM2: 100 });
+      assert(custom.flats === 9 && near(custom.annualKwh, 9 * 2000) && custom.isEdited, 'editable assumptions did not apply to home');
+    });
+
+    test('non-home uses grow with gross floor area and flag the placeholder benchmark', () => {
+      const office = { kind: 'office', w: 30, d: 20, h: 15.6 };
+      const e = buildingElectricity(office);
+      assert(e.floors === 5 && near(e.grossAreaM2, 3000), `office volume ${e.floors} floors / ${e.grossAreaM2} m²`);
+      assert(near(e.annualKwh, 3000 * 202), `office annual ${e.annualKwh}`);
+      assert(e.sourceId === 'office' && !e.isPlaceholder && !e.isEdited, 'office should use published benchmark');
+      const edited = buildingElectricity(office, { ...defaults, officeEui: 300 });
+      assert(near(edited.annualKwh, 3000 * 300) && edited.isEdited, 'edited office EUI not applied');
+      const hospital = buildingElectricity({ kind: 'hospital', w: 40, d: 30, h: 16.5 });
+      assert(hospital.sourceId === 'hospital' && near(hospital.eui, 596) && !hospital.isPlaceholder, 'hospital benchmark wrong');
+      const mosque = buildingElectricity({ kind: 'mosque', w: 25, d: 20, h: 12.5 });
+      assert(mosque.sourceId === 'mosque' && near(mosque.eui, 69) && !mosque.isPlaceholder, 'mosque benchmark wrong');
+      for (const kind of ['hotel', 'restaurant', 'cafe', 'shop', 'market', 'school', 'church', 'museum', 'police']) {
+        const row = buildingElectricity({ kind, w: 20, d: 15, h: 10.5 });
+        assert(row.applicable && row.sourceId === 'other' && row.isPlaceholder && near(row.eui, 96), `${kind} should use the labelled placeholder EUI`);
+        assert(near(row.annualKwh, row.grossAreaM2 * 96), `${kind} annual mismatch`);
+      }
+      const park = buildingElectricity({ kind: 'park', type: 'park', area: 5000 });
+      assert(park.applicable === false && park.annualKwh === null, 'parks should have no consumption estimate');
+      const tower = buildingElectricity({ kind: 'tower', type: 'landmark', h: 187 });
+      assert(tower.applicable === false, 'tower should not get a building estimate');
+    });
+
+    test('hourly load profiles vary by use and sum to one', () => {
+      for (const kind of ['home', 'office', 'shop', 'market', 'restaurant', 'cafe', 'hotel', 'hospital', 'school', 'mosque', 'museum', 'police', 'unknown-kind']) {
+        const p = hourlyLoadProfile(kind);
+        assert(p.length === 24 && p.every(v => v >= 0 && Number.isFinite(v)), `${kind} profile invalid`);
+        assert(near(sum(p), 1, 1e-9), `${kind} profile sums to ${sum(p)}`);
+      }
+      const office = hourlyLoadProfile('office'), home = hourlyLoadProfile('home'), shop = hourlyLoadProfile('shop');
+      assert(office[10] > office[2] * 5, 'offices should use most electricity in daytime');
+      assert(home[19] > home[3] * 3, 'homes should peak in the evening');
+      assert(shop[11] > shop[2] * 5, 'shops should be busiest in daytime');
+      assert(hourlyLoadProfile('hospital')[2] > .03, 'hospitals should run overnight');
+      assert(hourlyLoadProfile('office')[2] < .01, 'offices should be nearly off overnight');
+    });
+
+    test('hourly balance reports use, solar, surplus, shortfall, coverage and savings', () => {
+      const home = { kind: 'home', w: 20, d: 15, h: 9.3, roof: {} };
+      const elec = buildingElectricity(home);
+      const balance = hourlyBalance(elec, { month: 7, dayOfMonth: 21, solarDailyKwh: 20, tariff: 3 });
+      assert(balance.consumptionKwh.length === 24 && balance.solarKwh.length === 24, 'hourly arrays missing');
+      assert(balance.days === 31, 'July days wrong');
+      const totalCons = sum(balance.consumptionKwh), totalSolar = sum(balance.solarKwh);
+      assert(near(totalCons, elec.monthlyKwh[6] / 31, 1e-6), `daily consumption ${totalCons} != ${elec.monthlyKwh[6] / 31}`);
+      assert(near(totalSolar, 20, 1e-6), `daily solar ${totalSolar}`);
+      const self = balance.consumptionKwh.reduce((total, c, hour) => total + Math.min(c, balance.solarKwh[hour]), 0);
+      const d = balance.daily;
+      assert(near(d.consumption, totalCons) && near(d.solar, totalSolar), 'daily totals wrong');
+      assert(near(d.selfConsumed, self), 'self-consumed wrong');
+      assert(near(d.selfConsumed + d.surplus, d.solar, 1e-6) && near(d.selfConsumed + d.shortfall, d.consumption, 1e-6), 'energy balance does not close');
+      assert(near(d.coverage, d.selfConsumed / d.consumption) && near(d.utilization, d.selfConsumed / d.solar), 'shares wrong');
+      assert(near(d.savings, d.selfConsumed * 3), 'daily savings wrong');
+      for (let hour = 0; hour < 5; hour++) {
+        const altitude = sunPosition(7, hour + .5, 30.0444, 21).altitude;
+        if (altitude <= 0) assert(balance.solarKwh[hour] === 0, `solar should be zero before sunrise at hour ${hour}`);
+      }
+      assert(balance.solarKwh[12] > 0 && balance.solarKwh[12] > balance.solarKwh[8], 'solar curve should peak near midday');
+      assert(near(balance.monthly.consumption, elec.monthlyKwh[6], 1e-6), 'monthly consumption wrong');
+      assert(near(balance.monthly.solar, 20 * 31, 1e-6), 'monthly solar wrong');
+      assert(near(balance.monthly.selfConsumed, self * 31, 1e-6), 'monthly self-consumption wrong');
+      const noSun = hourlyBalance(elec, { month: 1, solarDailyKwh: 0, tariff: 0 });
+      assert(noSun.daily.selfConsumed === 0 && noSun.daily.surplus === 0 && noSun.daily.coverage === 0, 'zero solar balance wrong');
+      assert(near(noSun.daily.shortfall, noSun.daily.consumption) && noSun.daily.savings === null, 'zero solar shortfall/savings wrong');
+      const none = hourlyBalance(buildingElectricity({ kind: 'park', area: 100 }), { month: 6, solarDailyKwh: 10 });
+      assert(none.daily.consumption === 0 && none.consumptionKwh.every(v => v === 0), 'non-applicable balance should be zero');
+    });
+
+    test('annual solar balance closes across 12 representative months', () => {
+      const office = { kind: 'office', w: 30, d: 20, h: 15.6 };
+      const elec = buildingElectricity(office);
+      const annual = annualSolarBalance(elec, { annualSolarKwh: 1200000, tariff: 4 });
+      assert(annual.monthly.length === 12 && annual.monthly.map(m => m.month).join(',') === '1,2,3,4,5,6,7,8,9,10,11,12', 'monthly rows missing');
+      assert(near(annual.annualConsumptionKwh, elec.annualKwh, 1e-4), `annual consumption ${annual.annualConsumptionKwh} != ${elec.annualKwh}`);
+      assert(near(annual.annualSolarKwh, 1200000, 1), `annual solar ${annual.annualSolarKwh}`);
+      assert(near(annual.selfConsumedKwh + annual.surplusKwh, annual.annualSolarKwh, 1e-4), 'self + surplus != solar');
+      assert(near(annual.selfConsumedKwh + annual.shortfallKwh, annual.annualConsumptionKwh, 1e-4), 'self + shortfall != consumption');
+      assert(near(annual.coverageShare, annual.selfConsumedKwh / annual.annualConsumptionKwh), 'coverage share wrong');
+      assert(near(annual.solarUtilization, annual.selfConsumedKwh / annual.annualSolarKwh), 'solar utilization wrong');
+      assert(near(annual.savingsEGP, annual.selfConsumedKwh * 4), 'annual savings wrong');
+      assert(annual.surplusKwh > 0 && annual.coverageShare > 0 && annual.coverageShare < 1, 'expected partial solar coverage for an office');
+      for (let i = 0; i < 12; i++) assert(annual.monthly[i].consumptionKwh >= 0 && annual.monthly[i].solarKwh > 0, `month ${i + 1} row invalid`);
+      const noSolar = annualSolarBalance(elec, { annualSolarKwh: 0, tariff: 0 });
+      assert(noSolar.coverageShare === 0 && near(noSolar.shortfallKwh, elec.annualKwh, 1e-4) && noSolar.savingsEGP === null, 'no-solar annual balance wrong');
+      const park = annualSolarBalance(buildingElectricity({ kind: 'park', area: 100 }), { annualSolarKwh: 1000 });
+      assert(park.applicable === false && park.annualConsumptionKwh === 0 && park.coverageShare === 0, 'park annual balance should be inert');
+      assert(daysInMonth(2) === 28 && daysInMonth(7) === 31, 'day counts changed');
+    });
+
+    test('every dataset building has a finite estimate and types use the right source', () => {
+      const rows = CAIRO_DATA.buildings.map(b => buildingElectricity(b));
+      assert(rows.length === 652, `expected 652 rows, got ${rows.length}`);
+      assert(rows.every(e => e.applicable && e.annualKwh > 0 && Number.isFinite(e.annualKwh) && e.monthlyKwh.length === 12), 'some buildings have invalid estimates');
+      const byKind = new Map(rows.map(e => [e.kind, e]));
+      assert(byKind.get('office')?.sourceId === 'office' && !byKind.get('office').isPlaceholder, 'office source wrong');
+      assert(byKind.get('hospital')?.sourceId === 'hospital' && !byKind.get('hospital').isPlaceholder, 'hospital source wrong');
+      assert(byKind.get('mosque')?.sourceId === 'mosque' && !byKind.get('mosque').isPlaceholder, 'mosque source wrong');
+      assert(byKind.get('home')?.sourceId === 'residential' && byKind.get('home').flats >= 1, 'home source wrong');
+      assert(byKind.get('hotel')?.isPlaceholder && byKind.get('cafe')?.isPlaceholder && byKind.get('shop')?.isPlaceholder, 'unbenchmarked uses must flag the placeholder');
+    });
+
+    const failed = out.filter(line => line.startsWith('FAIL'));
+    document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+  </script>
+</body>
+</html>

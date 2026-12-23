@@ -179,7 +179,7 @@
         if (seen.has(info.name)) continue;
         seen.add(info.name);
         panels.selectBuilding(info); panels.clear(); panels.addLayout();
-        const kwp = countFor(scene, info.roof) * PANEL_PEAK_KW;
+        const kwp = panels.getStats(info).count * PANEL_PEAK_KW;
         const potential = info.usable * .18;
         if (kwp > potential + 1e-6) over.push(`${info.name}: ${kwp.toFixed(1)} > ${potential.toFixed(1)} kWp`);
       }

@@ -2,6 +2,31 @@
 
 Measured on 2026-12-22 before and after the Phase 8 optimisations. Raw captures: `docs/audit/phase8-perf-before.json` and `docs/audit/phase8-perf-after.json`.
 
+## Phase 11: dense infill, night lighting and panel-layout cost (before / after)
+
+Measured on 2026-12-23 before and after adding 316 OSM buildings plus night lighting (336 -> 652 roofs, 938 lamp fixtures, 6 additive lit-window batches), with the same machine, viewport, Brave flags and paused clear-noon method as below. Raw captures: `docs/audit/buildings-perf-phase11-before.json` and `docs/audit/buildings-perf-phase11-after.json`. Same-camera captures: `docs/audit/buildings-phase11-before-{overview,downtown,zamalek,dokki,garden-city}.png` and `buildings-phase11-after-*.png`; fixed-camera day/night pairs: `docs/audit/buildings-phase11-day-*.png` / `buildings-phase11-night-{overview,downtown,new-home,nile}.png`.
+
+| Metric | Overview before | Overview after | Downtown before | Downtown after | Close high before | Close high after | Close low before | Close low after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Draw calls | 1,572 | 2,335 (+49%) | 1,169 | 1,612 (+38%) | 1,050 | 1,347 (+28%) | 271 | 562 (+107%) |
+| Triangles | 64,234 | 173,662 (+170%) | 634,766 | 1,126,946 (+78%) | 634,182 | 1,124,198 (+77%) | 22,618 | 126,358 (+459%) |
+| Materials / instanced meshes | 94 / 22 | 124 / 35 | 94 / 22 | 124 / 35 | 94 / 22 | 124 / 35 | 94 / 22 | 124 / 35 |
+| Geometries / meshes | 716 / 1,583 | 1,351 / 2,355 | 716 / 1,583 | 1,351 / 2,355 | 716 / 1,583 | 1,351 / 2,355 | 716 / 1,583 | 1,351 / 2,355 |
+| Shadow casters | 1,402 | 2,035 | 1,402 | 2,035 | 1,402 | 2,035 | 1,402 (map off) | 2,035 (map off) |
+| Roofs / pickables | 336 / 708 | 652 / 1,467 | 336 / 708 | 652 / 1,467 | 336 / 708 | 652 / 1,467 | 336 / 708 | 652 / 1,467 |
+| Facade batches visible (day) | 0 / 14 (LOD) | 0 / 25 (LOD) | 14 / 14 | 19 / 25 | 14 / 14 | 19 / 25 | 0 / 14 | 0 / 25 |
+| FPS (rAF, ~120 Hz cap) | 116.7 | 84.8 | 119.6 | 104.1 | 119.1 | 111.1 | 120.4 | 120.7 |
+| Frame median / p95 (ms) | 8.3 / 8.5 | 8.4 / 16.7 | 8.3 / 8.5 | 8.3 / 16.7 | 8.3 / 8.5 | 8.3 / 16.7 | 8.3 / 8.5 | 8.3 / 8.5 |
+| JS heap used | 40.2 MB | 109.4 MB | 37.6 MB | 106.6 MB | 39.0 MB | 116.2 MB | 28.0 MB | 93.4 MB |
+| `body.ready` wall time | 3,239 ms | 3,382 ms | - | - | - | - | - | - |
+
+- **Cameras and method:** identical targets/distances to Phase 10 (overview 3,129; downtown 925; close high/low 695), clock paused at day 172, 12:00, clear preset, 1440x900 DPR1. The night lights were off for the day benchmark; night draws the 6 additive lit-window batches and lamp glow planes, and the fixed-camera night downtown capture reported 1,628 calls / 1,327,106 triangles (vs 1,612 / 1,126,946 by day) — a modest extra cost for the lit overlays.
+- **What grew:** 316 new buildings add two meshes/geometries each plus shared accent boxes, so meshes +772 and geometries +635; 4 instanced lamp meshes (poles, bulbs, pools, halos) and 8 point lights add 4 instanced meshes/8 lights; 3 new facade profiles add 3 normal window batches, and 6 additive lit-window batches are new; 2 new shared accent materials per new colour. Materials 94 -> 124, instanced 22 -> 35, shadow casters 1,402 -> 2,035. The 17 normal window batches + 6 lit + 2 balcony = 25 `facadeMeshes` (19 visible in daytime close view; lit batches are hidden by day and retained at night even in low LOD).
+- **FPS and frame time:** overview dropped from the ~117-120 Hz cap to 84.8 FPS (median 8.4 ms, p95 16.7 ms); downtown/close high remain above 104/111 FPS, and low quality still hits 120.7 FPS with 562 calls and 126k triangles. This is a real measured cost on the RTX 3050 laptop, not noise; weaker laptop GPUs should expect lower FPS, with Low quality as the mitigation.
+- **Memory and load:** heap rose roughly 2.7x (40.2 -> 109.4 MB overview) due to ~2x buildings, detail meshes and facade instance buffers; single samples, not peak RSS. `body.ready` rose 143 ms in this single run (CDN variance plus extra scene setup); no claim beyond the measured run.
+- **Panel layout performance fix (`js/panels.js`):** adding 316 buildings made `panels.test.html` B5 time out at ~85 s. `getRoofInfo`/shading recomputed `Box3().setFromObject(obstacle)` for every obstacle on every roof grid, and `statsFor`/duplicate checks filtered the whole `panels` array. Phase 11 adds a `WeakMap` box cache per obstacle, a `byBuilding` Map index for stats/duplicates/clear, and removes a redundant per-panel obstacle `Box3` check (slots are already blocked from the cached obstacle boxes in the roof grid). B5 fell from ~85 s to ~3 s; the overall HTML test suite completes in about 25 s locally.
+- **Decision:** all 316 buildings and night lighting were kept because measured FPS remained above ~85 FPS on the RTX 3050 and low quality stayed at the cap; slower GPUs may need low quality or reduced lamp/facade cost. No road/bridge merging or per-building mesh merging was attempted.
+
 ## Phase 10: adding 250 buildings (before / after)
 
 Measured on 2026-12-22 before and after appending 250 OSM buildings (86 -> 336 roofs), with the same machine, viewport, Brave flags and method as below. Raw captures: `docs/audit/buildings-perf-before.json` and `docs/audit/buildings-perf-after.json`. Same-camera screenshots: `docs/audit/buildings-before-{overview,downtown,zamalek,dokki,garden-city}.png` and `docs/audit/buildings-after-{overview,downtown,zamalek,dokki,garden-city}.png`.

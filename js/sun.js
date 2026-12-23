@@ -6,7 +6,7 @@ const SYNODIC_MONTH = 29.530588853;
 const NEW_MOON_EPOCH = Date.UTC(2000, 0, 6, 18, 14);
 const SKY_DAY = new THREE.Color(0x87ceeb);
 const SKY_DUSK = new THREE.Color(0xf4a261);
-const SKY_NIGHT = new THREE.Color(0x0b1d3a);
+const SKY_NIGHT = new THREE.Color(0x16305a);
 const LIGHT_LOW = new THREE.Color(0xffa860); // low sun shines through more air
 const LIGHT_HIGH = new THREE.Color(0xfff6e5);
 
@@ -107,6 +107,10 @@ export function createSun(scene, nightLights = [], { center = new THREE.Vector3(
   const starGeometry = new THREE.BufferGeometry(); starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
   const stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xe8efff, size: 16, transparent: true, opacity: 0, depthWrite: false })); stars.position.copy(center); scene.add(stars);
   const moonLight = new THREE.DirectionalLight(0x8299c2, 0); moonLight.target.position.copy(center); scene.add(moonLight, moonLight.target);
+  // Fixed bluish fill so building faces and streets stay readable after sunset; no shadows.
+  const nightFill = new THREE.DirectionalLight(0x9bb6e8, 0);
+  nightFill.position.copy(center).add(new THREE.Vector3(-900, 1400, 1100));
+  nightFill.target.position.copy(center); scene.add(nightFill, nightFill.target);
 
   let position = sunPosition(6, 12);
   let moonInfo = { phase: moonPhase(172, 2026).phase, illumination: moonPhase(172, 2026).illumination, visible: false, x: 0, y: 0, z: 0 };
@@ -128,8 +132,8 @@ export function createSun(scene, nightLights = [], { center = new THREE.Vector3(
       const rainDim = 1 - Math.min(.2, (weather.rain || 0) * .04);
       light.intensity = 3.2 * daylight * cloudDim * dustDim * rainDim; sun.visible = position.altitude > -.08;
       light.color.lerpColors(LIGHT_LOW, LIGHT_HIGH, THREE.MathUtils.clamp(altDeg / 30, 0, 1));
-      hemi.intensity = 1.35 * (.22 + .78 * daylight) * (1 - .18 * cloud);
-      ambient.intensity = .28 * (.35 + .65 * daylight) * (1 + .25 * cloud);
+      hemi.intensity = 1.35 * (.5 + .5 * daylight) * (1 - .18 * cloud);
+      ambient.intensity = .28 * (.75 + .25 * daylight) * (1 + .25 * cloud);
 
       const day = dayIndex(month, dayOfMonth);
       const lunar = moonDirection(day, hour, CAIRO.latitude, year);
@@ -145,20 +149,27 @@ export function createSun(scene, nightLights = [], { center = new THREE.Vector3(
       }
       moon.material.rotation = lunar.waxing ? -.35 : .35;
       moonLight.position.copy(center).addScaledVector(moonVec, 2400);
-      moonLight.intensity = .7 * darkness * lunar.illumination * THREE.MathUtils.clamp(lunar.y * 2, 0, 1);
+      moonLight.intensity = 1.4 * darkness * lunar.illumination * THREE.MathUtils.clamp(lunar.y * 2, 0, 1);
+      nightFill.intensity = .85 * darkness * (1 - .25 * cloud);
       moonInfo = {
         phase: lunar.phase, illumination: lunar.illumination, visible: moon.visible,
         x: lunar.x, y: lunar.y, z: lunar.z, altitude: lunar.altitude,
       };
       stars.material.opacity = darkness * .9 * (1 - cloud * .8);
       for (const item of nightLights) {
-        if (item.isLight) item.intensity = darkness * 1.8;
-        else if (item.material?.emissive) item.material.emissive.setHex(darkness > .2 ? 0x9a5a10 : 0x100800);
+        const glowOpacity = item.material?.userData?.nightOpacity ?? item.userData?.nightOpacity;
+        if (item.isLight) item.intensity = darkness * 42;
+        else if (glowOpacity != null) {
+          if (item.material.transparent !== true) item.material.transparent = true;
+          item.material.opacity = glowOpacity * darkness;
+          item.material.needsUpdate = false;
+        } else if (item.material?.emissive) item.material.emissive.setHex(darkness > .2 ? 0xffc66e : 0x100800);
       }
       // Origin sky blending: night -> dusk at the horizon -> blue daylight.
       if (altDeg < 0) scene.background?.lerpColors(SKY_DUSK, SKY_NIGHT, THREE.MathUtils.clamp(-altDeg / 6, 0, 1));
       else scene.background?.lerpColors(SKY_DUSK, SKY_DAY, THREE.MathUtils.clamp(altDeg / 15, 0, 1));
       if (scene.fog) scene.fog.color.copy(scene.background);
+      return { darkness, altitude: position.altitude, daylight };
     },
     setShadows(enabled) { light.castShadow = !!enabled; },
     getDirection: () => direction, getPosition: () => position,

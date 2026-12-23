@@ -15,18 +15,23 @@ const SLOT_D = 1.35; // panel pitch along z, metres
 const EDGE_MARGIN = .8; // roof edge margin, metres
 
 export function initPanels(scene, camera, renderer, city, onSelect) {
-  const panels = [], raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  const panels = [], byBuilding = new Map(), raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
   const canvas = renderer.domElement;
   const geometry = new THREE.BoxGeometry(1.72, .08, 1.05);
   const sunny = new THREE.MeshStandardMaterial({ color: 0x16465d, metalness: .65, roughness: .24, emissive: 0x071a24 });
   const shaded = new THREE.MeshStandardMaterial({ color: 0x6c2422, metalness: .35, roughness: .55 });
   const gridMaterial = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: .85, depthWrite: false });
-  const grids = new Map();
+  const grids = new Map(), obstacleBoxes = new WeakMap();
   let selected = null, totalPower = 0, down = null, shownGrid = null;
   let lastShadeAt = -Infinity, lastShadeBuilding = null, lastShadeDir = null;
+  const obstacleBox = obstacle => {
+    let box = obstacleBoxes.get(obstacle);
+    if (!box) { box = new THREE.Box3().setFromObject(obstacle); obstacleBoxes.set(obstacle, box); }
+    return box;
+  };
 
   function statsFor(building) {
-    const rows = panels.filter(p => p.building === building);
+    const rows = byBuilding.get(building) || [];
     const kwp = rows.length * PANEL_PEAK_KW;
     const energyKwh = rows.reduce((sum, p) => sum + p.energyKwh, 0);
     const referenceKwh = rows.reduce((sum, p) => sum + p.referenceKwh, 0);
@@ -69,7 +74,7 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
     const x0 = -((cols - 1) * SLOT_W) / 2, z0 = -((rows - 1) * SLOT_D) / 2;
     const roofTop = roof.position.y + roof.geometry.parameters.height / 2;
     const blockers = city.obstacles
-      .map(o => ({ label: blockerLabel(o), box: new THREE.Box3().setFromObject(o) }))
+      .map(o => ({ label: blockerLabel(o), box: obstacleBox(o) }))
       .filter(b => b.box.max.y > roofTop && b.box.min.y < roofTop + 1.2);
     const points = [], slots = [];
     roof.updateMatrixWorld(true);
@@ -175,22 +180,23 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
   function addPanelAtSlot(grid, slot) {
     const roof = grid.roof, building = roof.userData.building;
     if (!building || !slot || slot.blocked || slot.panel) return false;
-    if (statsFor(building).count >= maxPanels(building)) return false;
+    const rows = byBuilding.get(building) || [];
+    if (rows.length >= maxPanels(building)) return false;
     const roofTop = roof.position.y + roof.geometry.parameters.height / 2;
     const mesh = new THREE.Mesh(geometry, sunny);
     roof.updateMatrixWorld(true);
     const world = roof.localToWorld(new THREE.Vector3(slot.x, 0, slot.z));
     mesh.position.set(world.x, roofTop + PANEL_CENTER_LIFT, world.z);
     mesh.rotation.set(TILT, roof.rotation.y, 0, 'YXZ');
-    if (panels.some(p => p.roof === roof && Math.hypot(p.mesh.position.x - world.x, p.mesh.position.z - world.z) < DUPLICATE_RADIUS)) return false;
+    if (rows.some(p => Math.hypot(p.mesh.position.x - world.x, p.mesh.position.z - world.z) < DUPLICATE_RADIUS)) return false;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.updateMatrixWorld(true);
-    const panelBox = new THREE.Box3().setFromObject(mesh);
-    if (city.obstacles.some(obstacle => panelBox.intersectsBox(new THREE.Box3().setFromObject(obstacle)))) return false;
     scene.add(mesh);
     const row = { mesh, roof, building, slot, power: 0, energyKwh: 0, referenceKwh: 0, simHours: 0, installedOn: null };
     slot.panel = row;
     panels.push(row);
+    if (!byBuilding.has(building)) byBuilding.set(building, []);
+    byBuilding.get(building).push(row);
     return true;
   }
 
@@ -235,12 +241,11 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
 
   function clear() {
     if (!selected) return;
-    for (let i = panels.length - 1; i >= 0; i--) {
-      if (panels[i].building !== selected) continue;
-      panels[i].slot.panel = null;
-      scene.remove(panels[i].mesh);
-      panels.splice(i, 1);
-    }
+    const rows = byBuilding.get(selected) || [];
+    for (const row of rows) { row.slot.panel = null; scene.remove(row.mesh); }
+    const removed = new Set(rows);
+    for (let i = panels.length - 1; i >= 0; i--) if (removed.has(panels[i])) panels.splice(i, 1);
+    byBuilding.delete(selected);
     select(selected);
   }
 

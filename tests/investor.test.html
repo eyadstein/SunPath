@@ -77,6 +77,52 @@
       assert(suitabilityLabel(rows[1]) === 'Not suitable', 'park label');
     });
 
+    test('ranking and comparison include editable electricity use and solar balance', () => {
+      const office = { name: 'Office', roof: {}, usable: 100, w: 20, d: 15, h: 9.3, kind: 'office', type: 'office' };
+      const home = { name: 'Home', roof: {}, usable: 50, w: 20, d: 15, h: 9.3, kind: 'home', type: 'home' };
+      const infos = { Office: infoFor(100), Home: infoFor(50) };
+      const ranking = rooftopRanking([office, home], b => infos[b.name], { yieldKwhPerKwp: 1500, tariff: 3 });
+      const row = ranking.rows.find(r => r.building === office);
+      assert(row.electricity?.applicable && near(row.electricity.annualKwh, 900 * 202), 'office annual use wrong');
+      assert(row.balance?.applicable && row.balance.annualSolarKwh > 0, 'office solar balance missing');
+      assert(near(row.balance.selfConsumedKwh + row.balance.surplusKwh, row.balance.annualSolarKwh, 1e-3), 'office balance does not close');
+      assert(near(row.balance.savingsEGP, row.balance.selfConsumedKwh * 3, 1e-3), 'office savings wrong');
+      const homeRow = ranking.rows.find(r => r.building === home);
+      assert(homeRow.electricity.flats === 9 && near(homeRow.electricity.annualKwh, 9 * 1840.7), 'home use wrong');
+      const edited = rooftopRanking([office], () => infos.Office, { electricityAssumptions: { officeEui: 300 } }).rows[0];
+      assert(near(edited.electricity.annualKwh, 900 * 300) && edited.electricity.isEdited, 'edited assumptions not applied in ranking');
+      const compared = compareBuildings([office, { name: 'Park', type: 'park', kind: 'park', roof: null, area: 500 }], b => infos[b.name] || null);
+      assert(compared[0].electricity?.applicable && compared[0].balance?.applicable, 'comparison row electricity missing');
+      assert(compared[1].electricity?.applicable === false && compared[1].balance?.applicable === false, 'park should have no electricity');
+      const text = buildSolarReport(reportData({
+        electricity: {
+          applicable: true, kind: 'office', label: 'office', floors: 3, grossAreaM2: 900, flats: null,
+          consumptionAnnualKwh: 181800, consumptionDailyKwh: 498.1, consumptionMonthKwh: 17895, monthName: 'Jun',
+          basis: '3 storeys x footprint = 900 m2 x 202 kWh/m2/yr.',
+          source: { citation: 'Test source', date: '2017', basis: 'measured case study', url: 'https://example.org/source' },
+          isPlaceholder: false,
+          solarBalance: {
+            annualConsumptionKwh: 181800, annualSolarKwh: 27000, selfConsumedKwh: 20000, surplusKwh: 7000,
+            shortfallKwh: 161800, coverageShare: 20000 / 181800, solarUtilization: 20000 / 27000,
+            savingsEGP: 60000, tariff: 3,
+          },
+          dayBalance: { daily: { consumption: 498.1, solar: 74, selfConsumed: 60, surplus: 14, shortfall: 438.1, coverage: 60 / 498.1 } },
+          hourlyConsumption: Array.from({ length: 24 }, () => 20.75),
+          hourlySolar: Array.from({ length: 24 }, (_, h) => h >= 6 && h <= 17 ? 5 : 0),
+          assumptions: { householdKwhPerYear: 1840.7, flatAreaM2: 95, floorHeightM: 3.1, officeEui: 202, hospitalEui: 596, mosqueEui: 69, otherEui: 96, winterFactor: .86, springFactor: .94, summerFactor: 1.16, autumnFactor: .98 },
+          assumptionsEdited: false,
+        },
+      }));
+      assert(/## Electricity use and solar balance/.test(text), 'electricity report section missing');
+      assert(/Estimated annual electricity use: 181,800 kWh\/yr/.test(text), 'annual use missing');
+      assert(/Self-consumed solar: 20,000 kWh\/yr/.test(text) && /Annual surplus solar: 7,000 kWh\/yr/.test(text), 'balance lines missing');
+      assert(/Self-consumption value: 60,000 EGP\/yr/.test(text), 'savings line missing');
+      assert(/Hourly selected day/.test(text) && /Assumptions \(defaults\)/.test(text), 'curve or assumptions missing');
+      assert(!/undefined|NaN/.test(text), 'electricity report contains undefined/NaN');
+      const none = buildSolarReport(reportData({ electricity: { applicable: false, reason: 'No modeled building volume' } }));
+      assert(/Not estimated: No modeled building volume/.test(none) && !/undefined|NaN/.test(none), 'non-applicable electricity report wrong');
+    });
+
     test('report filename is a safe dated slug', () => {
       assert(reportFileName({ name: 'Egyptian Museum' }, '2026-06-21') === 'sunpath-report-egyptian-museum-2026-06-21.md', 'basic filename');
       assert(reportFileName({ name: 'Al-Basha / Nile Maxime' }, '2026-12-22') === 'sunpath-report-al-basha-nile-maxime-2026-12-22.md', 'punctuation slug');

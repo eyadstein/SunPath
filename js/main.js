@@ -82,7 +82,10 @@ function applyQuality(low) {
 if (qualitySelect) qualitySelect.onchange = () => applyQuality(qualitySelect.value === 'low');
 function updateLOD() {
   const show = facadeDetailVisible(camera.position.distanceTo(controls.target), quality.low);
-  for (const mesh of city.facadeMeshes || []) mesh.visible = show;
+  for (const mesh of city.facadeMeshes || []) {
+    // Lit window overlays are a handful of additive instanced batches; keep them at night at every distance.
+    mesh.visible = mesh.userData?.litWindows ? nightDarkness > .05 : show;
+  }
 }
 applyQuality(false);
 const sound = createSoundscape();
@@ -186,12 +189,15 @@ tourNext.onclick = () => tour.next();
 document.getElementById('tour-exit').onclick = () => tour.stop();
 
 const clock = new THREE.Clock();
+let nightDarkness = 0;
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), .1);
   const advancedHours = ui.tick(dt);
   const date = dateParts(ui.state.dayOfYear), weather = ui.getWeather(), calendar = ui.getCalendar();
-  sun.update(date.month, ui.state.hour, date.day, weather, calendar.year);
+  const sunState = sun.update(date.month, ui.state.hour, date.day, weather, calendar.year);
+  nightDarkness = sunState?.darkness ?? 0;
+  city.setNight(ui.state.hour, nightDarkness);
   weatherEffects.update(weather, dt);
   panels.update(sun.getDirection(), weather, ui.state.soiling, advancedHours, calendar);
   ui.setSolar(sun.getPosition(), panels.getTotalPowerKW());
