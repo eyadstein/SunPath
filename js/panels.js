@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roofSuitability } from './solar.js';
 
 export const PANEL_PEAK_KW = .4;
 export const POTENTIAL_KWP_PER_M2 = .18;
@@ -24,6 +25,37 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
   const grids = new Map(), obstacleBoxes = new WeakMap();
   let selected = null, totalPower = 0, down = null, shownGrid = null;
   let lastShadeAt = -Infinity, lastShadeBuilding = null, lastShadeDir = null;
+  let heatmapOn = false;
+  const heatmapMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .76, metalness: .02 });
+  const heatmapColor = new THREE.Color(), heatmapWhite = new THREE.Color(1, 1, 1);
+
+  // Recolour the instanced roof batch by modeled suitability / rooftop potential.
+  function setHeatmap(enabled) {
+    const next = !!enabled;
+    const batch = city.roofBatch;
+    if (!batch) { heatmapOn = next; return heatmapOn; }
+    if (!heatmapOn && next) batch.userData.heatmapOriginalMaterial = batch.material;
+    heatmapOn = next;
+    if (next) {
+      batch.material = heatmapMaterial;
+      city.roofs.forEach((roof, i) => {
+        const building = roof.userData?.building;
+        const info = building ? getRoofInfo(building) : null;
+        const kwp = Math.max(0, Number(building?.usable) || 0) * POTENTIAL_KWP_PER_M2;
+        if (!building || !roofSuitability(building, info).suitable || kwp <= 0 || info.usable === 0) heatmapColor.setHex(0x56616b);
+        else {
+          const t = Math.min(1, Math.sqrt(kwp / 24));
+          heatmapColor.setHSL(.06 + .28 * t, .82, .48 - .06 * t);
+        }
+        batch.setColorAt(i, heatmapColor);
+      });
+    } else {
+      batch.material = batch.userData.heatmapOriginalMaterial || batch.material;
+      for (let i = 0; i < city.roofs.length; i++) batch.setColorAt(i, heatmapWhite);
+    }
+    if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
+    return heatmapOn;
+  }
   const obstacleBox = obstacle => {
     let box = obstacleBoxes.get(obstacle);
     if (!box) { box = new THREE.Box3().setFromObject(obstacle); obstacleBoxes.set(obstacle, box); }
@@ -290,5 +322,7 @@ export function initPanels(scene, camera, renderer, city, onSelect) {
     addLayout,
     clear,
     selectBuilding: select,
+    setHeatmap,
+    getHeatmap: () => heatmapOn,
   };
 }

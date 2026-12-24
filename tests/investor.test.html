@@ -240,7 +240,7 @@
 
     test('camera presets target real scene features and provide fallbacks', () => {
       const presets = cameraPresets(mockCity);
-      assert(presets.map(p => p.id).join(',') === 'overview,tower,tahrir,nile,rooftop', 'preset ids wrong');
+      assert(presets.map(p => p.id).join(',') === 'overview,tower,tahrir,nile,rooftop,street', 'preset ids wrong');
       const byId = Object.fromEntries(presets.map(p => [p.id, p]));
       assert(byId.overview.target.join(',') === '10,0,20', 'overview target wrong');
       assert(byId.overview.offset.join(',') === '1512,1400,2100', 'overview offset wrong');
@@ -248,12 +248,13 @@
       assert(byId.tahrir.target.join(',') === '-202.6,6,-381.2', 'tahrir target wrong');
       assert(byId.rooftop.target.join(',') === '265.9,22.45,-265.3', 'rooftop target wrong');
       assert(byId.nile.target.join(',') === '-1010,5,0', 'nile target wrong');
+      assert(byId.street.label === 'Street view' && byId.street.target.join(',') === '60,3.2,-272' && byId.street.offset.join(',') === '52,3.4,-19', 'street preset wrong');
       for (const preset of presets) {
         assert(preset.label && preset.target.length === 3 && preset.offset.length === 3, 'preset shape wrong');
         assert([...preset.target, ...preset.offset].every(Number.isFinite), `non-finite preset ${preset.id}`);
       }
       const fallback = cameraPresets({});
-      assert(fallback.length === 5 && fallback.every(p => [...p.target, ...p.offset].every(Number.isFinite)), 'fallback presets invalid');
+      assert(fallback.length === 6 && fallback.every(p => [...p.target, ...p.offset].every(Number.isFinite)), 'fallback presets invalid');
     });
 
     test('guided tour steps are valid and cover the Cairo story', () => {

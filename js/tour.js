@@ -17,6 +17,7 @@ export function cameraPresets(city) {
     { id: 'tahrir', label: 'Tahrir & museum', target: tahrir, offset: [380, 260, 520] },
     { id: 'nile', label: 'Nile & Qasr El Nil', target: nile, offset: [720, 380, 760] },
     { id: 'rooftop', label: 'Solar pilot roof', target: rooftop, offset: [150, 110, 180] },
+    { id: 'street', label: 'Street view', target: [60, 3.2, -272], offset: [52, 3.4, -19] },
   ];
 }
 

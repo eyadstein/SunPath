@@ -106,6 +106,7 @@ export function createFacadeBatch() {
   const windowBatches = new Map();
   const litBatches = new Map();
   const slabs = [], rails = [];
+  const shutters = [], acUnits = [], entrances = [], tanks = [], dishes = [], signs = [];
   const dummy = new THREE.Object3D(), worldMatrix = new THREE.Matrix4(), color = new THREE.Color();
   let lastHour = null, lastFade = -1;
 
@@ -167,8 +168,60 @@ export function createFacadeBatch() {
           lit.bright.push(.62 + .38 * hash01(`${data.id}:b:${n}`));
           lit.baseR.push(color.r); lit.baseG.push(color.g); lit.baseB.push(color.b);
           lit.kinds.push(data.kind);
+          // Unique facade dressing: shutters beside some windows, AC units below others.
+          const sh = hash01(`${data.id}:sh:${n}`);
+          const alongX = cfg.rot === 0 || cfg.rot === Math.PI;
+          if (sh < .3 && (data.kind === 'home' || data.kind === 'hotel' || data.kind === 'heritage' || data.kind === 'restaurant')) {
+            for (const sgn of [-1, 1]) {
+              if (alongX) { dummy.position.set(px + sgn * (winW / 2 + .16), y, cfg.side * (d / 2 + .07)); dummy.scale.set(.26, winH, .09); }
+              else { dummy.position.set(cfg.side * (w / 2 + .07), y, pz + sgn * (winW / 2 + .16)); dummy.scale.set(.09, winH, .26); }
+              dummy.rotation.set(0, cfg.rot, 0); dummy.updateMatrix();
+              shutters.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+            }
+          }
+          if (sh > .82 && (data.kind === 'home' || data.kind === 'hotel' || data.kind === 'office' || data.kind === 'shop')) {
+            const ay = Math.max(-h / 2 + 2.9, y - winH / 2 - .32);
+            if (alongX) { dummy.position.set(px, ay, cfg.side * (d / 2 + .2)); dummy.scale.set(.72, .42, .34); }
+            else { dummy.position.set(cfg.side * (w / 2 + .2), ay, pz); dummy.scale.set(.34, .42, .72); }
+            dummy.rotation.set(0, cfg.rot, 0); dummy.updateMatrix();
+            acUnits.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+          }
           n++;
         }
+      }
+    }
+
+    // Entrance door on the front (+z local) face and occasional projecting sign.
+    if (w > 6 && h > 3) {
+      const doorW = Math.min(2.4, w * .22), doorH = Math.min(2.5, h * .55);
+      const dx = (hash01(`${data.id}:door`) - .5) * Math.max(0, w - doorW - 1.2);
+      dummy.position.set(dx, -h / 2 + doorH / 2 + .05, d / 2 + .075);
+      dummy.rotation.set(0, 0, 0); dummy.scale.set(doorW, doorH, .15); dummy.updateMatrix();
+      entrances.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+      if (['shop', 'cafe', 'restaurant', 'market', 'hotel'].includes(data.kind)) {
+        const sx = Math.min(w / 2 - .7, 2.4 + (hash01(`${data.id}:sgn`) - .5) * 1.2);
+        dummy.position.set(sx, -h / 2 + 3.15, d / 2 + .55);
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(.18, .95, .8); dummy.updateMatrix();
+        signs.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+      }
+    }
+    // Rooftop water tanks and satellite dishes on residential/hotel roofs.
+    if ((data.kind === 'home' || data.kind === 'hotel') && rows >= 2) {
+      const th = hash01(`${data.id}:tank`);
+      const roofLocal = h / 2 + .45;
+      if (th < .55 && w > 9 && d > 8) {
+        const tx = (hash01(`${data.id}:tx`) - .5) * Math.max(1, w - 3.6);
+        const tz = (hash01(`${data.id}:tz`) - .5) * Math.max(1, d - 3.6);
+        dummy.position.set(tx, roofLocal + .65, tz); dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1.18, 1); dummy.updateMatrix();
+        tanks.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
+      }
+      if (th > .3 && w > 8 && d > 8) {
+        const dx2 = (hash01(`${data.id}:dx`) - .5) * Math.max(1, w - 3.4);
+        const dz2 = (hash01(`${data.id}:dz`) - .5) * Math.max(1, d - 3.4);
+        dummy.position.set(dx2, roofLocal + .16, dz2); dummy.rotation.set(0, 0, .12);
+        dummy.scale.set(.62, 1, .62); dummy.updateMatrix();
+        dishes.push(worldMatrix.multiplyMatrices(body.matrix, dummy.matrix).clone());
       }
     }
 
@@ -252,6 +305,22 @@ export function createFacadeBatch() {
       scene.add(slabMesh, railMesh);
       meshes.push(slabMesh, railMesh);
     }
+    const addBatch = (name, geo, mat, matrices, cast = false) => {
+      if (!matrices.length) return;
+      const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+      mesh.name = name;
+      matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.castShadow = cast; mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      scene.add(mesh); meshes.push(mesh);
+    };
+    addBatch('Facade shutters', geometry('shutter'), material('shutter', () => new THREE.MeshStandardMaterial({ color: 0x5f5141, roughness: .82, metalness: .04 })), shutters);
+    addBatch('Facade AC units', geometry('ac'), material('ac', () => new THREE.MeshStandardMaterial({ color: 0xbfc3bf, roughness: .7, metalness: .18 })), acUnits);
+    addBatch('Facade entrances', geometry('door'), material('door', () => new THREE.MeshStandardMaterial({ color: 0x4d392b, roughness: .78, metalness: .05 })), entrances);
+    addBatch('Facade signs', geometry('sign'), material('sign', () => new THREE.MeshStandardMaterial({ color: 0xd8a84a, roughness: .52, metalness: .12, emissive: 0x2a1a05 })), signs);
+    addBatch('Rooftop water tanks', material('tank-geo', () => new THREE.CylinderGeometry(.54, .54, 1.15, 10)), material('tank', () => new THREE.MeshStandardMaterial({ color: 0x9aa6a4, roughness: .6, metalness: .28 })), tanks, true);
+    addBatch('Rooftop dishes', material('dish-geo', () => new THREE.CylinderGeometry(1, 1, .4, 12)), material('dish', () => new THREE.MeshStandardMaterial({ color: 0xd5d6d0, roughness: .55, metalness: .2 })), dishes, true);
     return meshes;
   }
 

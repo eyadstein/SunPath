@@ -359,7 +359,7 @@
       scene.updateMatrixWorld(true);
       assert(city.geography && city.geography.span.width > 2500 && city.geography.span.depth > 2000, 'city did not expose real-scale span');
       assert(near(city.geography.window.latMin, WINDOW.latMin, 1e-12), 'city window mismatch');
-      assert(city.roofs.length === 652, `expected 652 roofs, got ${city.roofs.length}`);
+      assert(city.roofs.length === 860, `expected 860 effective roofs, got ${city.roofs.length}`);
       for (const roof of city.roofs) {
         const info = roof.userData.building;
         assert(info && info.roof === roof, 'roof is not linked to its building');

@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Phase 12 Cairo checks</title>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+  <style>body{font:14px monospace;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running...</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { CAIRO_DATA } from '../js/cairo-data.js';
+    import { createCity } from '../js/city.js';
+    import { makeRoute, sampleRoute } from '../js/traffic.js';
+    import { WINDOW } from '../js/geography.js';
+    import { createMaterials } from '../js/materials.js';
+    import {
+      CLUB, EXCLUDED_BUILDING_IDS, ILLUSTRATIVE_BUILDINGS, GROUND_EXTRAS, DISTRICTS, BOATS,
+      effectiveBuildings, districtFor,
+    } from '../js/extra-data.js';
+    import { createBoats, BOAT_TYPES } from '../js/boats.js';
+    import { createPeople, DEFAULT_PEOPLE_COUNT, PEOPLE_TYPES } from '../js/people.js';
+    import {
+      homeOccupancy, districtSummary, searchBuildings,
+      HOUSEHOLD_SIZE_SOURCE, DEFAULT_HOUSEHOLD_SIZE, OCCUPANCY_DEFAULTS,
+    } from '../js/districts.js';
+    import { initPanels, POTENTIAL_KWP_PER_M2 } from '../js/panels.js';
+    import { roofSuitability } from '../js/solar.js';
+    import { buildSolarReport } from '../js/report.js';
+
+    const out = [], tests = [];
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+    const test = (name, fn) => tests.push({ name, fn });
+    const waitFor = (check, message, timeout = 5000) => new Promise((resolve, reject) => {
+      const start = performance.now();
+      const tick = () => {
+        let value;
+        try { value = check(); } catch { value = null; }
+        if (value) return resolve(value);
+        if (performance.now() - start > timeout) return reject(new Error(message));
+        setTimeout(tick, 20);
+      };
+      tick();
+    });
+    const rad = d => d * Math.PI / 180;
+
+    // Independent geometry helpers (same convention as geography.test.html).
+    const MLAT = 110540, MLON = 111320 * Math.cos(rad(30.0444));
+    const pr = ([lat, lon]) => [(lon - 31.2357) * MLON, -(lat - 30.0444) * MLAT];
+    const rect = (cx, cz, w, d, deg) => {
+      const t = rad(deg), ux = Math.cos(t), uz = -Math.sin(t), vx = Math.sin(t), vz = Math.cos(t);
+      return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([sx, sz]) => [cx + ux * sx * w / 2 + vx * sz * d / 2, cz + uz * sx * w / 2 + vz * sz * d / 2]);
+    };
+    const orient = (a, b, c) => (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]);
+    const pointSeg = (p, a, b) => {
+      const dx = b[0]-a[0], dz = b[1]-a[1], l2 = dx*dx + dz*dz;
+      const t = l2 ? Math.max(0, Math.min(1, ((p[0]-a[0])*dx + (p[1]-a[1])*dz) / l2)) : 0;
+      return Math.hypot(p[0] - (a[0] + t*dx), p[1] - (a[1] + t*dz));
+    };
+    const segIntersect = (a, b, c, d) => {
+      const o1 = orient(a,b,c), o2 = orient(a,b,d), o3 = orient(c,d,a), o4 = orient(c,d,b);
+      if (o1*o2 < 0 && o3*o4 < 0) return true;
+      const on = (p, q, r) => Math.abs(orient(p,q,r)) < 1e-9 && r[0] >= Math.min(p[0],q[0])-1e-9 && r[0] <= Math.max(p[0],q[0])+1e-9 && r[1] >= Math.min(p[1],q[1])-1e-9 && r[1] <= Math.max(p[1],q[1])+1e-9;
+      return on(a,b,c) || on(a,b,d) || on(c,d,a) || on(c,d,b);
+    };
+    const segDist = (a, b, c, d) => segIntersect(a,b,c,d) ? 0 : Math.min(pointSeg(a,c,d), pointSeg(b,c,d), pointSeg(c,a,b), pointSeg(d,a,b));
+    const pointInPoly = (p, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, zi] = poly[i], [xj, zj] = poly[j];
+        if ((zi > p[1]) !== (zj > p[1])) {
+          const x = (xj - xi) * (p[1] - zi) / (zj - zi) + xi;
+          if (p[0] < x) inside = !inside;
+        }
+      }
+      return inside;
+    };
+    const pointInConvex = (p, poly) => {
+      let sign = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const c = orient(poly[i], poly[(i + 1) % poly.length], p);
+        if (Math.abs(c) < 1e-9) continue;
+        const s = Math.sign(c);
+        if (!sign) sign = s; else if (s !== sign) return false;
+      }
+      return true;
+    };
+    const rectPolyDist = (r, poly, closed = true) => {
+      const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+      if (!closed) edges.pop();
+      for (const p of poly) if (pointInConvex(p, r)) return 0;
+      for (const p of r) if (closed && pointInPoly(p, poly)) return 0;
+      let best = Infinity;
+      const redges = r.map((p, i) => [p, r[(i + 1) % r.length]]);
+      for (const [a, b] of edges) for (const [c, d] of redges) best = Math.min(best, segDist(a, b, c, d));
+      return best;
+    };
+    const polylineRectDist = (run, r) => {
+      let best = Infinity;
+      for (let i = 0; i < run.length - 1; i++) best = Math.min(best, rectPolyDist(r, [run[i], run[i + 1]], false));
+      return best;
+    };
+    const bb = r => ({ x0: Math.min(...r.map(p => p[0])), x1: Math.max(...r.map(p => p[0])), z0: Math.min(...r.map(p => p[1])), z1: Math.max(...r.map(p => p[1])) });
+    const apart = (a, b, pad) => a.x1 + pad <= b.x0 || b.x1 + pad <= a.x0 || a.z1 + pad <= b.z0 || b.z1 + pad <= a.z0;
+
+    const rawBuildings = CAIRO_DATA.buildings;
+    const effective = effectiveBuildings(rawBuildings);
+    const effectiveProjected = effective.map(b => {
+      const [x, z] = pr([b.lat, b.lon]);
+      return { ...b, x, z, rect: rect(x, z, b.w, b.d, b.rot) };
+    });
+    const roads = CAIRO_DATA.roads.map(r => ({ ...r, runs: r.runs.map(run => run.map(pr)) }));
+    const water = { east: CAIRO_DATA.water.east.map(pr), west: CAIRO_DATA.water.west.map(pr) };
+    const parks = CAIRO_DATA.parks.map(p => ({ ...p, poly: p.polygon.map(pr) }));
+    const clubPoly = CLUB.ring.map(pr);
+    const inWater = p => pointInPoly(p, water.east) || pointInPoly(p, water.west);
+    const windowBounds = { xMin: pr([WINDOW.latMin, WINDOW.lonMin])[0], xMax: pr([WINDOW.latMax, WINDOW.lonMax])[0],
+      zMin: pr([WINDOW.latMax, WINDOW.lonMax])[1], zMax: pr([WINDOW.latMin, WINDOW.lonMin])[1] };
+
+    test('effective buildings add illustrative infill and clear the club site', () => {
+      assert(rawBuildings.length === 652, `raw CAIRO_DATA should stay 652, got ${rawBuildings.length}`);
+      assert(effective.length === 860, `expected 860 effective buildings, got ${effective.length}`);
+      const osm = effective.filter(b => b.source === 'osm');
+      const illu = effective.filter(b => b.source === 'illustrative');
+      assert(osm.length === 643, `expected 643 OSM buildings after excluding club overlaps, got ${osm.length}`);
+      assert(illu.length === 217, `expected 217 illustrative buildings (7 raw + 210 generated), got ${illu.length}`);
+      assert(ILLUSTRATIVE_BUILDINGS.length === 210, `expected 210 generated illustrative buildings, got ${ILLUSTRATIVE_BUILDINGS.length}`);
+      const excluded = new Set(EXCLUDED_BUILDING_IDS.map(String));
+      assert(!effective.some(b => excluded.has(String(b.osmId ?? b.id))), 'excluded club-overlap OSM buildings still in effective list');
+      assert(rawBuildings.some(b => excluded.has(String(b.osmId ?? b.id))), 'raw data should still contain the excluded OSM ids');
+      const ids = effective.map(b => String(b.id));
+      assert(new Set(ids).size === ids.length, 'effective building ids are not unique');
+      const kindCounts = {};
+      for (const b of ILLUSTRATIVE_BUILDINGS) kindCounts[b.kind] = (kindCounts[b.kind] || 0) + 1;
+      for (const kind of ['home', 'shop', 'market', 'restaurant', 'cafe', 'hotel']) assert(kindCounts[kind] > 0, `missing illustrative ${kind}`);
+      const districtIds = new Set(DISTRICTS.map(d => d.id));
+      for (const b of ILLUSTRATIVE_BUILDINGS) {
+        assert(b.source === 'illustrative' && b.osmMapped === false && b.osmId === null && b.approximate === true, `${b.name} is not labelled illustrative`);
+        assert(b.w > 5 && b.d > 5 && b.h > 5 && b.w < 40 && b.d < 30 && b.h < 50, `${b.name} dimensions out of range`);
+        assert(districtIds.has(b.district), `${b.name} has unknown district ${b.district}`);
+        assert(b.lat >= WINDOW.latMin && b.lat <= WINDOW.latMax && b.lon >= WINDOW.lonMin && b.lon <= WINDOW.lonMax, `${b.name} is outside the mapped window`);
+      }
+    });
+
+    test('effective buildings never overlap streets, water, parks, the club or each other', () => {
+      const clashes = [];
+      const boxes = new Map(effectiveProjected.map(b => [b, bb(b.rect)]));
+      const waterBoxes = Object.entries(water).map(([name, poly]) => ({ name, poly, box: bb(poly) }));
+      const parkBoxes = parks.map(p => ({ ...p, box: bb(p.poly) }));
+      const roadRuns = roads.flatMap(r => r.runs.map(run => ({ r, run, box: bb(run) })));
+      const clubBox = bb(clubPoly);
+      for (const b of effectiveProjected) {
+        assert(!inWater([b.x, b.z]), `${b.name} centre is in the Nile`);
+        for (const [x, z] of b.rect) {
+          assert(!inWater([x, z]), `${b.name} corner is in the Nile`);
+          assert(!pointInPoly([x, z], clubPoly), `${b.name} corner is inside the Al Ahly club site`);
+          assert(x >= windowBounds.xMin - 1 && x <= windowBounds.xMax + 1 && z >= windowBounds.zMin - 1 && z <= windowBounds.zMax + 1, `${b.name} leaves the mapped window`);
+        }
+        assert(!pointInPoly([b.x, b.z], clubPoly), `${b.name} centre is inside the Al Ahly club site`);
+        const box = boxes.get(b);
+        if (!apart(box, clubBox, 1)) {
+          const d = rectPolyDist(b.rect, clubPoly);
+          if (d < .25) clashes.push(`${b.name} is ${d.toFixed(2)} m from the Al Ahly club site`);
+        }
+        for (const { name, poly, box: wb } of waterBoxes) {
+          if (apart(box, wb, .25)) continue;
+          const d = rectPolyDist(b.rect, poly);
+          if (d < .25) clashes.push(`${b.name} is ${d.toFixed(2)} m from ${name} water`);
+        }
+        for (const { r, run, box: rb } of roadRuns) {
+          if (apart(box, rb, r.width / 2 + .25)) continue;
+          const d = polylineRectDist(run, b.rect) - r.width / 2;
+          if (d < .25) { clashes.push(`${b.name} is ${d.toFixed(2)} m from ${r.id} ${r.name || r.class}`); break; }
+        }
+        for (const p of parkBoxes) {
+          if (apart(box, p.box, .1)) continue;
+          const d = rectPolyDist(b.rect, p.poly);
+          if (d < .1) clashes.push(`${b.name} is ${d.toFixed(2)} m from ${p.name}`);
+        }
+        for (const other of effectiveProjected) if (other !== b) {
+          const bo = boxes.get(other);
+          if (apart(box, bo, .3)) continue;
+          const d = rectPolyDist(b.rect, other.rect);
+          if (d < .3) { clashes.push(`${b.name} is ${d.toFixed(2)} m from ${other.name}`); break; }
+        }
+        if (clashes.length > 8) break;
+      }
+      assert(clashes.length === 0, clashes.join('; '));
+    });
+
+    test('ground extras sit on clear land and render as textured ground meshes', () => {
+      assert(GROUND_EXTRAS.length === 16, `expected 16 ground extras, got ${GROUND_EXTRAS.length}`);
+      const kinds = new Set(GROUND_EXTRAS.map(g => g.kind));
+      for (const kind of ['lawn', 'plaza', 'parking']) assert(kinds.has(kind), `missing ground extra kind ${kind}`);
+      const buildingBoxes = effectiveProjected.map(b => ({ box: bb(b.rect), rect: b.rect, name: b.name }));
+      const extras = GROUND_EXTRAS.map(g => {
+        const [x, z] = pr([g.lat, g.lon]);
+        const r = rect(x, z, g.w, g.d, g.rot);
+        return { ...g, x, z, rect: r, box: bb(r) };
+      });
+      for (const g of extras) {
+        assert(!inWater([g.x, g.z]), `${g.id} is in the Nile`);
+        assert(!pointInPoly([g.x, g.z], clubPoly), `${g.id} is inside the club site`);
+        for (const [x, z] of g.rect) {
+          assert(!inWater([x, z]), `${g.id} corner is in the Nile`);
+          assert(!pointInPoly([x, z], clubPoly), `${g.id} corner is inside the club site`);
+        }
+        for (const b of buildingBoxes) {
+          if (apart(g.box, b.box, .25)) continue;
+          const d = rectPolyDist(g.rect, b.rect);
+          assert(d >= .25, `${g.id} overlaps ${b.name} (${d.toFixed(2)} m)`);
+        }
+        for (const other of extras) if (other !== g && !apart(g.box, other.box, .2)) {
+          const d = rectPolyDist(g.rect, other.rect);
+          assert(d >= .2, `${g.id} overlaps ${other.id} (${d.toFixed(2)} m)`);
+        }
+      }
+    });
+
+    const city = createCity(new THREE.Scene());
+
+    test('Al Ahly Club Gezira uses the real OSM site and builds pitches, pool, courts and trees', () => {
+      assert(CLUB.osmId === 28829888 && CLUB.osmType === 'way' && /OpenStreetMap way 28829888/.test(CLUB.source), 'club OSM metadata missing');
+      assert(CLUB.ring.length >= 10 && pointInPoly(pr([CLUB.centerLat, CLUB.centerLon]), clubPoly), 'club ring invalid');
+      assert(CLUB.logo === undefined, 'club must not carry an official logo');
+      const kinds = {};
+      for (const f of CLUB.features) kinds[f.kind] = (kinds[f.kind] || 0) + 1;
+      for (const kind of ['pitch', 'training', 'court', 'hall', 'gate', 'clubhouse', 'pool']) assert((kinds[kind] || 0) >= 1, `missing club ${kind}`);
+      assert(kinds.gate >= 4 && kinds.court >= 3, 'expected four gates and at least three courts');
+      for (const f of CLUB.features) assert(pointInPoly(pr([f.lat, f.lon]), clubPoly), `club ${f.kind} ${f.name} is outside the ring`);
+      assert(CLUB.trees.length >= 30, `expected lush tree planting, got ${CLUB.trees.length}`);
+      for (const [lat, lon] of CLUB.trees) assert(pointInPoly(pr([lat, lon]), clubPoly), 'club tree is outside the ring');
+      const club = city.club;
+      assert(club && club.id === CLUB.id && club.osmId === 28829888, 'city club metadata missing');
+      assert(club.group.parent && club.group.name === CLUB.name, 'club group not added to scene');
+      const names = new Set();
+      club.group.traverse(o => { if (o.name) names.add(o.name); });
+      for (const expected of ['Club pitches', 'Club white lines', 'Club pool water', 'Club pool deck', 'Club red accents', 'Club goal nets', 'Club tree trunks', 'Club tree crowns']) {
+        assert(names.has(expected), `club mesh missing: ${expected}`);
+      }
+      const pitches = club.group.getObjectByName('Club pitches');
+      assert(pitches.material === city.materials.pitch && pitches.material.map?.isTexture, 'club pitch should use textured grass material');
+      const pool = club.group.getObjectByName('Club pool water');
+      assert(pool.material === city.materials.water, 'club pool should use water material');
+      assert(club.treeCount >= 30 && ![...names].some(n => /logo|crest|badge/i.test(n)), 'club trees or logo check failed');
+    });
+
+    test('ground textures load from local CC0 files with world-space UVs', async () => {
+      const materials = createMaterials();
+      assert(city.materials.ground === materials.ground && city.materials.asphalt === materials.asphalt, 'city should reuse cached surface materials');
+      const expected = { ground: 'concrete', asphalt: 'asphalt', bridge: 'concrete', pavement: 'paving', plaza: 'paving', parking: 'concrete', curb: 'concrete', lawn: 'grass', pitch: 'grass' };
+      const keys = Object.keys(expected);
+      await waitFor(
+        () => keys.every(key => materials[key].map?.image?.src && materials[key].normalMap?.image?.src),
+        'ground colour/normal textures did not finish loading',
+        8000,
+      );
+      for (const [key, asset] of Object.entries(expected)) {
+        const mat = materials[key];
+        assert(mat && mat.isMeshStandardMaterial, `${key} material missing`);
+        assert(mat.map?.isTexture && mat.normalMap?.isTexture, `${key} should use colour and normal maps`);
+        const colorSrc = mat.map.image?.src || '';
+        const normalSrc = mat.normalMap.image?.src || '';
+        assert(colorSrc.includes(`/textures/${asset}-color.jpg`), `${key} colour texture path wrong: ${colorSrc}`);
+        assert(normalSrc.includes(`/textures/${asset}-normal.jpg`), `${key} normal texture path wrong: ${normalSrc}`);
+        assert(mat.map.image.naturalWidth > 0 && mat.normalMap.image.naturalWidth > 0, `${key} textures did not decode`);
+        assert(mat.roughness >= .7 && mat.metalness <= .2, `${key} surface looks too glossy`);
+      }
+      for (const key of Object.keys(expected)) assert(materials.tileMetres[key] > 0, `tile size missing for ${key}`);
+      const uv = city.urbanGround.geometry.attributes.uv;
+      let min = Infinity, max = -Infinity;
+      for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); min = Math.min(min, u); max = Math.max(max, u); }
+      assert(max - min > 50, `ground UVs are not world-scaled: range ${(max - min).toFixed(2)}`);
+      assert(city.urbanGround.material === materials.ground, 'city ground does not use the textured ground material');
+      const names = new Set(city.groundExtras.map(m => m.name));
+      for (const name of ['Ground lawns', 'Ground plazas', 'Ground parkings']) assert(names.has(name), `missing ${name}`);
+    });
+
+    test('five Nile boats have wakes, stay on water and register night lights', () => {
+      const scene = new THREE.Scene();
+      const lights = [];
+      const { boats, group, update } = createBoats(scene, { nightLights: lights });
+      assert(BOATS.length === 5 && boats.length === 5, `expected 5 boats, got ${boats.length}`);
+      const types = new Set(boats.map(b => b.type));
+      for (const type of BOAT_TYPES) assert(types.has(type), `missing boat type ${type}`);
+      assert(group.parent === scene && group.name === 'Nile boats', 'boat group not added');
+      let moving = 0;
+      for (const boat of boats) {
+        assert(boat.group.parent === group, `${boat.name} is not in the boat group`);
+        assert(Number.isFinite(boat.group.position.x) && Number.isFinite(boat.group.position.z), `${boat.name} position not finite`);
+        assert(inWater([boat.group.position.x, boat.group.position.z]), `${boat.name} starts outside the Nile`);
+        assert(boat.group.position.y > 0.3 && boat.group.position.y < 0.6, `${boat.name} is not at the water surface: ${boat.group.position.y}`);
+        const hasNight = lights.some(light => {
+          let node = light;
+          while (node) { if (node === boat.group) return true; node = node.parent; }
+          return false;
+        });
+        assert(hasNight, `${boat.name} has no night light strip`);
+        if (boat.wake) {
+          assert(boat.wake.isMesh && boat.wake.material.transparent && boat.wake.material.map?.isTexture, `${boat.name} wake should be a textured transparent mesh`);
+          assert(boat.wake.material.opacity > .15 && boat.wake.material.opacity < .5, `${boat.name} wake opacity out of range`);
+          assert(boat.wake.material.depthWrite === false, `${boat.name} wake should not write depth`);
+        }
+      }
+      assert(boats.filter(b => b.wake).length === 4, 'expected wakes on the four moving boats, not the static restaurant');
+      const restaurant = boats.find(b => b.type === 'restaurant');
+      assert(restaurant.speed === 0 && restaurant.wake === null, 'floating restaurant should be static without a wake');
+      for (const boat of boats) if (boat.speed > 0) moving++;
+      assert(moving === 4, `expected 4 moving boats, got ${moving}`);
+      const before = boats.map(b => b.group.position.clone());
+      update(2.5);
+      boats.forEach((boat, i) => {
+        assert(Number.isFinite(boat.group.position.x) && Number.isFinite(boat.group.position.z), `${boat.name} moved to a non-finite position`);
+        assert(inWater([boat.group.position.x, boat.group.position.z]), `${boat.name} left the Nile after update`);
+        const moved = boat.group.position.distanceTo(before[i]);
+        const drift = Math.hypot(boat.group.position.x - before[i].x, boat.group.position.z - before[i].z);
+        if (boat.type === 'restaurant') {
+          assert(drift < 1e-6, 'floating restaurant drifted horizontally');
+          assert(Math.abs(boat.group.position.y - before[i].y) < .1, 'floating restaurant bobbed out of range');
+        } else assert(moved > .1, `${boat.name} did not move`);
+      });
+      assert(lights.length >= 5, `expected at least 5 night light meshes, got ${lights.length}`);
+      assert(lights.every(m => (m.material?.userData?.nightOpacity ?? m.userData?.nightOpacity) > 0 && m.material.transparent), 'boat night strips should carry night opacity metadata');
+    });
+
+    test('people use instanced batches with a larger varied crowd', () => {
+      assert(DEFAULT_PEOPLE_COUNT === 180, `expected default crowd 180, got ${DEFAULT_PEOPLE_COUNT}`);
+      const scene = new THREE.Scene();
+      const route = makeRoute([{ x: 0, z: 0 }, { x: 0, z: 260 }, { x: 4, z: 520 }]);
+      const result = createPeople(scene, { routes: [{ route, width: 12 }] });
+      assert(result.people.length === DEFAULT_PEOPLE_COUNT, `default createPeople should make 180 people, got ${result.people.length}`);
+      assert(Array.isArray(result.batches) && result.batches.length === 3, 'people should render as three instanced batches');
+      for (const batch of result.batches) {
+        assert(batch.isInstancedMesh && batch.count >= DEFAULT_PEOPLE_COUNT, 'people batch should be an instanced mesh covering every person');
+        assert(batch.parent === scene, 'people batch not added to scene');
+      }
+      const names = new Set(result.batches.map(b => b.name));
+      for (const name of ['People bodies', 'People heads', 'People wheels']) assert(names.has(name), `missing people batch ${name}`);
+      const types = new Set(result.people.map(p => p.type));
+      for (const type of PEOPLE_TYPES) assert(types.has(type), `missing person type ${type}`);
+      assert(new Set(result.people.map(p => p.group.userData.shirt)).size >= 4, 'people should have varied clothing colours');
+      assert(result.people.every(p => p.group.parent === scene), 'person anchor groups should stay in the scene');
+      const before = result.people.map(p => p.group.position.clone());
+      const version = result.batches[0].instanceMatrix.version;
+      result.update(.6);
+      assert(result.batches[0].instanceMatrix.version >= version, 'instanced people matrices should update');
+      result.people.forEach((p, i) => {
+        assert(Number.isFinite(p.group.position.x) && Number.isFinite(p.group.position.z), `${p.type} position not finite`);
+        const moved = p.group.position.distanceTo(before[i]);
+        if (p.type === 'waiting') assert(moved < 1e-6, 'waiting person should stay still');
+        else assert(moved > .05, `${p.type} did not move`);
+      });
+      const empty = createPeople(new THREE.Scene(), { routes: [] });
+      assert(empty.people.length === 0 && empty.batches.length === 0 && empty.update() === undefined, 'empty routes should return an inert crowd');
+      const eastWest = [
+        { route: makeRoute([{ x: -600, z: 0 }, { x: -600, z: 300 }]), width: 10 },
+        { route: makeRoute([{ x: 600, z: 0 }, { x: 600, z: 300 }]), width: 10 },
+      ];
+      const spread = createPeople(new THREE.Scene(), { routes: eastWest, count: 24, center: { x: 0, z: 150 } });
+      assert(new Set(spread.people.map(p => p.route)).size === 2, 'crowd should cover routes across different city cells');
+    });
+
+    test('home occupancy estimates are editable, labelled and use the CAPMAS assumption', () => {
+      assert(/CAPMAS/.test(HOUSEHOLD_SIZE_SOURCE.label) && HOUSEHOLD_SIZE_SOURCE.date === '2017', 'CAPMAS source metadata missing');
+      assert(/national/i.test(HOUSEHOLD_SIZE_SOURCE.citation) && /Cairo|urban/i.test(HOUSEHOLD_SIZE_SOURCE.citation), 'household-size caveat missing');
+      assert(DEFAULT_HOUSEHOLD_SIZE === 4 && OCCUPANCY_DEFAULTS.flatAreaM2 === 95 && OCCUPANCY_DEFAULTS.floorHeightM === 3.1, 'occupancy defaults wrong');
+      const home = { name: 'Test home', kind: 'home', w: 20, d: 15, h: 12.4, area: 300 };
+      const occ = homeOccupancy(home);
+      assert(occ.applicable && occ.floors === 4 && occ.apartments === 13 && occ.residents === 52, `default occupancy wrong: ${JSON.stringify({ floors: occ.floors, apartments: occ.apartments, residents: occ.residents })}`);
+      assert(occ.isEstimate && !occ.edited && near(occ.peoplePerApartment, 4) && /CAPMAS/i.test(occ.basis) && /not a census/i.test(occ.basis), 'occupancy should be labelled an estimate');
+      const custom = homeOccupancy(home, { householdSize: 5.5 });
+      assert(custom.edited && near(custom.peoplePerApartment, 5.5) && custom.residents === 72, `edited household size wrong: ${custom.residents}`);
+      const invalid = homeOccupancy(home, { householdSize: -3, flatAreaM2: 'abc', floorHeightM: 0 });
+      assert(near(invalid.peoplePerApartment, 4) && invalid.residents === 52, 'invalid occupancy inputs should fall back to defaults');
+      const office = homeOccupancy({ kind: 'office', w: 20, d: 20, h: 20 });
+      assert(office.applicable === false && office.residents === 0 && office.apartments === 0 && office.basis, 'non-home should have no occupancy');
+      const none = homeOccupancy(null);
+      assert(none.applicable === false && none.residents === 0, 'missing building should have no occupancy');
+      const areaOnly = homeOccupancy({ kind: 'home', area: 100, h: 6.2 });
+      assert(areaOnly.applicable && areaOnly.floors === 2 && areaOnly.apartments === 2 && areaOnly.residents === 8, 'footprint fallback area failed');
+
+      const report = buildSolarReport({
+        building: { name: 'Test home', description: 'Test', roof: true, roofArea: 300, usableArea: 120 },
+        suitability: { suitable: true, reasons: [] },
+        electricity: { applicable: false, kind: 'home', reason: 'test' },
+        occupancy: {
+          applicable: true, floors: occ.floors, apartments: occ.apartments, peoplePerApartment: occ.peoplePerApartment,
+          residents: occ.residents, householdSize: occ.householdSize, edited: true, source: occ.source, basis: occ.basis,
+        },
+      });
+      assert(/## Home occupancy estimate/.test(report), 'report occupancy section missing');
+      assert(/≈ 52 people across 13 apartments in 4 storeys/.test(report), 'report occupancy figures missing');
+      assert(/edited by user/.test(report) && /CAPMAS/.test(report) && /not a census count/i.test(report), 'report occupancy labels missing');
+      assert(/ambientCG/.test(report) && /Al Ahly Sporting Club/.test(report) && /CAPMAS/.test(report), 'report attribution missing Phase 12 sources');
+      const noOcc = buildSolarReport({ building: { name: 'Office' }, suitability: { suitable: false, reasons: ['none'] } });
+      assert(!/## Home occupancy estimate/.test(noOcc), 'non-home report should not include occupancy section');
+    });
+
+    test('district summary separates real and illustrative totals across five districts', () => {
+      assert(DISTRICTS.length === 5, `expected 5 districts, got ${DISTRICTS.length}`);
+      const summary = districtSummary(city.buildings, { yieldKwhPerKwp: 1600, householdSize: 4.5 });
+      assert(summary.districts.length === 5, 'district rows missing');
+      assert(summary.total.buildings === 860, `expected 860 buildings in totals, got ${summary.total.buildings}`);
+      assert(summary.real.buildings === 643 && summary.illustrative.buildings === 217, `real/illustrative building split wrong: ${summary.real.buildings}/${summary.illustrative.buildings}`);
+      for (const key of Object.keys(summary.total)) {
+        assert(near(summary.total[key], (summary.real[key] || 0) + (summary.illustrative[key] || 0), 1e-6), `total ${key} != real + illustrative`);
+      }
+      assert(summary.total.homes > 500 && summary.total.apartments > summary.total.homes, 'expected many homes and more apartments');
+      assert(summary.total.residents > summary.total.apartments, 'expected more residents than apartments');
+      assert(summary.total.suitableRoofs > 500 && summary.total.solarKwp > 0 && summary.total.productionKwh > 0, 'rooftop solar totals missing');
+      assert(summary.total.consumptionKwh > 0, 'electricity consumption totals missing');
+      assert(near(summary.total.productionKwh, summary.total.solarKwp * 1600, 1e-3), 'production should equal kWp x yield');
+      assert(near(summary.occupancy.householdSize, 4.5) && summary.occupancy.source === HOUSEHOLD_SIZE_SOURCE, 'district occupancy metadata wrong');
+      const base = districtSummary(city.buildings);
+      assert(near(base.yieldKwhPerKwp, 1500), 'default yield should be 1500');
+      assert(base.total.residents < summary.total.residents, 'edited household size should change district residents');
+      const sums = {};
+      for (const key of Object.keys(summary.total)) {
+        sums[key] = summary.districts.reduce((sum, d) => sum + d.total[key], 0);
+        assert(near(sums[key], summary.total[key], 1e-6), `district ${key} sum ${sums[key]} != total ${summary.total[key]}`);
+      }
+      for (const d of summary.districts) {
+        assert(d.name && d.total.buildings > 0, `district ${d.id} has no buildings`);
+        for (const key of Object.keys(d.total)) {
+          assert(Number.isFinite(d.total[key]) && d.total[key] >= 0, `${d.id} ${key} is not finite/non-negative`);
+          assert(near(d.total[key], d.real[key] + d.illustrative[key], 1e-6), `${d.id} ${key} total mismatch`);
+        }
+      }
+      // Explicit district ids win; otherwise the nearest district centre is used.
+      const dt = DISTRICTS[0], bq = DISTRICTS.find(d => d.id === 'bulaq');
+      const fakeHome = (lat, lon, extra = {}) => ({ kind: 'home', lat, lon, w: 20, d: 15, h: 6.2, usable: 100, source: 'osm', ...extra });
+      const explicit = districtSummary([fakeHome(dt.lat, dt.lon, { district: 'bulaq' })], { householdSize: 4 });
+      assert(explicit.districts.find(d => d.id === 'bulaq').total.buildings === 1, 'explicit district should be respected');
+      assert(explicit.total.residents === 24, `one 2-storey home (6 apartments at 4.0 people/flat) should hold 24 residents, got ${explicit.total.residents}`);
+      const nearest = districtSummary([fakeHome(bq.lat, bq.lon)], { householdSize: 4 });
+      assert(nearest.districts.find(d => d.id === 'bulaq').total.buildings === 1, 'nearest district fallback failed');
+      assert(districtFor(bq.lat, bq.lon).id === 'bulaq', 'districtFor should match the nearest centre');
+    });
+
+    test('building search matches names and uses case-insensitive prefix ranking', () => {
+      const rows = [
+        { name: 'Grand Hotel', kind: 'hotel' },
+        { name: 'Hotel Nile', kind: 'hotel' },
+        { name: 'Small Cafe', kind: 'cafe' },
+        { name: 'Nile Museum', kind: 'museum' },
+      ];
+      const found = searchBuildings(rows, 'hotel');
+      assert(found.length === 2 && found[0].name === 'Hotel Nile', `prefix match should rank first: ${found.map(b => b.name).join(',')}`);
+      assert(searchBuildings(rows, '  MUSEUM ').map(b => b.name).join(',') === 'Nile Museum', 'kind/name case-insensitive search failed');
+      assert(searchBuildings(rows, '').length === 0 && searchBuildings(rows, '   ').length === 0, 'empty query should return no matches');
+      assert(searchBuildings(rows, 'zzzz').length === 0, 'unmatched query should return no matches');
+      assert(searchBuildings(rows, 'nile', 1).length === 1, 'limit should cap results');
+      const cityMatches = searchBuildings(city.buildings, 'museum');
+      assert(cityMatches.length >= 1 && /museum/i.test(cityMatches[0].name), 'city search did not find the museum');
+      assert(searchBuildings(city.buildings, 'illustrative').length > 0 || searchBuildings(city.buildings, 'apartment').length > 0, 'city search should find illustrative homes');
+    });
+
+    test('solar suitability heatmap recolours roofs, greys unsuitable ones and restores material', () => {
+      const scene = new THREE.Scene();
+      const original = new THREE.MeshStandardMaterial({ color: 0x858276, roughness: .9 });
+      const batch = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), original, 3);
+      batch.name = 'Test roofs';
+      const dummy = new THREE.Object3D();
+      const infos = [
+        { name: 'Low roof', kind: 'home', w: 14, d: 12, h: 9, area: 168, usable: 20, roof: null },
+        { name: 'High roof', kind: 'home', w: 20, d: 18, h: 9, area: 360, usable: 300, roof: null },
+        { name: 'Tower', kind: 'tower', w: 20, d: 20, h: 9, area: 400, usable: 0, roof: null },
+      ];
+      const roofs = infos.map((info, i) => {
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(info.w, .45, info.d), new THREE.MeshBasicMaterial());
+        roof.userData.building = info; info.roof = roof;
+        scene.add(roof);
+        dummy.position.set(i * 40, 9.225, 0); dummy.updateMatrix(); batch.setMatrixAt(i, dummy.matrix);
+        return roof;
+      });
+      scene.add(batch);
+      const canvas = document.createElement('canvas');
+      canvas.width = 800; canvas.height = 600;
+      canvas.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:600px;opacity:0;pointer-events:none';
+      document.body.appendChild(canvas);
+      const testCity = {
+        roofs, roofBatch: batch, obstacles: [], pickables: [], nightLights: [],
+        focus: { tower: new THREE.Vector3() }, animate: [],
+      };
+      const panels = initPanels(scene, new THREE.PerspectiveCamera(45, 800 / 600, .1, 1000), { domElement: canvas }, testCity, () => {});
+      assert(panels.getHeatmap() === false && batch.material === original, 'heatmap should start off with the roof material');
+      assert(panels.setHeatmap(true) === true && panels.getHeatmap() === true, 'heatmap should switch on');
+      assert(batch.material !== original && batch.material.isMeshStandardMaterial && batch.material.color.getHex() === 0xffffff, 'heatmap material not applied');
+      assert(batch.instanceColor && batch.instanceColor.count === 3, 'heatmap should colourize every roof instance');
+      const readColor = i => { const c = new THREE.Color(); batch.getColorAt(i, c); return c; };
+      const sameColor = (a, b) => Math.abs(a.r - b.r) < 1e-5 && Math.abs(a.g - b.g) < 1e-5 && Math.abs(a.b - b.b) < 1e-5;
+      const colors = roofs.map((_, i) => readColor(i));
+      const expectedGrey = new THREE.Color().setHex(0x56616b);
+      assert(colors[2].getHexString() === '56616b' && sameColor(colors[2], expectedGrey), `unsuitable tower roof should be grey, got ${colors[2].getHexString()}`);
+      assert(!sameColor(colors[0], expectedGrey) && !sameColor(colors[1], expectedGrey), 'suitable roofs should not be grey');
+      assert(!sameColor(colors[0], colors[1]), 'low and high potential roofs should get different heatmap colours');
+      assert(colors[1].g > colors[1].r, `high-potential roof should lean green, got ${colors[1].getHexString()}`);
+      assert(roofSuitability(infos[0], null).suitable && roofSuitability(infos[1], null).suitable && !roofSuitability(infos[2], null).suitable, 'test suitability fixture wrong');
+      assert(panels.setHeatmap(false) === false && panels.getHeatmap() === false, 'heatmap should switch off');
+      assert(batch.material === original, 'heatmap did not restore the original roof material');
+      for (let i = 0; i < 3; i++) assert(readColor(i).getHexString() === 'ffffff', 'roof colours should reset to white');
+      assert(panels.setHeatmap(true) === true && batch.material !== original, 'heatmap should reapply after being turned off');
+      panels.setHeatmap(false);
+      assert(batch.material === original, 'second restore failed');
+      assert(POTENTIAL_KWP_PER_M2 > 0, 'panel potential constant missing');
+    });
+
+    (async () => {
+      for (const { name, fn } of tests) {
+        try { await fn(); out.push(`PASS ${name}`); }
+        catch (e) { out.push(`FAIL ${name}: ${e.message}`); }
+      }
+      const failed = out.filter(line => line.startsWith('FAIL'));
+      document.getElementById('out').textContent = out.join('\n') + '\n\n' + (failed.length ? `${failed.length} FAILED` : 'ALL PASS');
+    })();
+  </script>
+</body>
+</html>

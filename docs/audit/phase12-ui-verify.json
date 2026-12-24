@@ -1,0 +1,296 @@
+{
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+  ],
+  "checks": {
+    "scene: 860 buildings": {
+      "pass": true,
+      "detail": 860
+    },
+    "scene: presets include street": {
+      "pass": true,
+      "detail": [
+        "overview",
+        "tower",
+        "tahrir",
+        "nile",
+        "rooftop",
+        "street"
+      ]
+    },
+    "scene: minDistance 8": {
+      "pass": true,
+      "detail": 8
+    },
+    "scene: 5 boats": {
+      "pass": true,
+      "detail": [
+        "Felucca",
+        "Motorboat",
+        "Cruiser",
+        "Floating restaurant",
+        "Ferry"
+      ]
+    },
+    "scene: 180 people": {
+      "pass": true,
+      "detail": 180
+    },
+    "street preset moves camera near street level": {
+      "pass": true,
+      "detail": {
+        "target": [
+          60,
+          3.2,
+          -272
+        ],
+        "pos": [
+          112,
+          6.6,
+          -291
+        ],
+        "dist": 55.47
+      }
+    },
+    "boats: wakes present": {
+      "pass": true,
+      "detail": {
+        "wakes": 4,
+        "visible": 4
+      }
+    },
+    "boats: night light meshes registered": {
+      "pass": true,
+      "detail": {
+        "lights": 82,
+        "nightLights": 93
+      }
+    },
+    "search: Egyptian Museum results shown": {
+      "pass": true,
+      "detail": {
+        "hidden": false,
+        "items": [
+          "Egyptian Museum · museum"
+        ]
+      }
+    },
+    "search: click opens inspector for building": {
+      "pass": true,
+      "detail": "Egyptian Museum"
+    },
+    "occupancy: found a home building": {
+      "pass": true,
+      "detail": "Illustrative apartment block 001"
+    },
+    "occupancy: default estimate labelled CAPMAS + editable": {
+      "pass": true,
+      "detail": "4 floors · 9 apartments · 4.0 people/apartment · ≈ 36 residents. 4 storeys × footprint ≈ 828 m² gross floor area ÷ 95 m²/apartment → 9 apartments × 4.0 people/apartment → ≈ 36 residents. Editable planning estimate based on CAPMAS Egypt Census 2017 national average (2017); not a census count."
+    },
+    "occupancy: editing household size updates residents + marks edited": {
+      "pass": true,
+      "detail": "4 floors · 9 apartments · 6.0 people/apartment · ≈ 54 residents. 4 storeys × footprint ≈ 828 m² gross floor area ÷ 95 m²/apartment → 9 apartments × 6.0 people/apartment → ≈ 54 residents. Editable planning estimate based on CAPMAS Egypt Census 2017 national average (2017); not a census count. Household size is user-edited."
+    },
+    "heatmap: toggles on, legend shows, roofs recoloured": {
+      "pass": true,
+      "detail": {
+        "getHeatmap": true,
+        "materialChanged": true,
+        "sample": "4ee35a",
+        "legendHidden": false,
+        "grey": 6,
+        "colored": 854
+      }
+    },
+    "heatmap: suitable + unsuitable roof colours both exist": {
+      "pass": true,
+      "detail": {
+        "grey": 6,
+        "colored": 854
+      }
+    },
+    "heatmap: toggles off and restores roofs": {
+      "pass": true,
+      "detail": {
+        "getHeatmap": false,
+        "sample": "ffffff",
+        "legendHidden": true,
+        "materialRestored": true
+      }
+    },
+    "districts: five district rows + all-districts total": {
+      "pass": true,
+      "detail": {
+        "rows": [
+          "Downtown & Tahrir",
+          "Garden City",
+          "Bulaq",
+          "Gezira & Zamalek",
+          "Dokki & Agouza"
+        ],
+        "foot": "All districts"
+      }
+    },
+    "districts: note separates real vs illustrative + CAPMAS": {
+      "pass": true,
+      "detail": "GWh/yr cells show estimated electricity use / potential rooftop solar production from suitable roofs. People per apartment: 4.0 (CAPMAS Egyp"
+    },
+    "portfolio: ranking populated": {
+      "pass": true,
+      "detail": 8
+    }
+  },
+  "basics": {
+    "buildings": 860,
+    "roofs": 860,
+    "roofBatch": true,
+    "presets": [
+      "overview",
+      "tower",
+      "tahrir",
+      "nile",
+      "rooftop",
+      "street"
+    ],
+    "minDistance": 8,
+    "boatCount": 5,
+    "boatNames": [
+      "Felucca",
+      "Motorboat",
+      "Cruiser",
+      "Floating restaurant",
+      "Ferry"
+    ],
+    "peopleBatches": [
+      "0",
+      "1",
+      "2"
+    ],
+    "peopleCount": 180,
+    "sceneName": null,
+    "roofBatchName": "Building roofs"
+  },
+  "boats": {
+    "boats": [
+      {
+        "name": "Felucca",
+        "pos": [
+          -1559.7,
+          0.4,
+          -88.7
+        ]
+      },
+      {
+        "name": "Motorboat",
+        "pos": [
+          -572.4,
+          0.5,
+          -93.6
+        ]
+      },
+      {
+        "name": "Cruiser",
+        "pos": [
+          -621.9,
+          0.4,
+          -654.7
+        ]
+      },
+      {
+        "name": "Floating restaurant",
+        "pos": [
+          -537.5,
+          0.4,
+          -150
+        ]
+      },
+      {
+        "name": "Ferry",
+        "pos": [
+          -609.3,
+          0.5,
+          214
+        ]
+      }
+    ],
+    "wakes": 4,
+    "wakeVisible": 4,
+    "lights": 82,
+    "nightLights": 93
+  },
+  "heatmap": {
+    "before": {
+      "original": "MeshStandardMaterial",
+      "colorSample": "ffffff",
+      "legendHidden": true
+    },
+    "on": {
+      "getHeatmap": true,
+      "materialChanged": true,
+      "sample": "4ee35a",
+      "legendHidden": false,
+      "grey": 6,
+      "colored": 854
+    }
+  },
+  "portfolio": {
+    "visible": true,
+    "rows": [
+      [
+        "Downtown & Tahrir",
+        "22,100",
+        "101.30 / 29.83 GWh",
+        "4.36 / 2.79 GWh",
+        "105.65 / 32.62 GWh"
+      ],
+      [
+        "Garden City",
+        "15,456",
+        "19.71 / 10.04 GWh",
+        "0.54 / 0.16 GWh",
+        "20.26 / 10.20 GWh"
+      ],
+      [
+        "Bulaq",
+        "13,576",
+        "93.30 / 16.90 GWh",
+        "2.21 / 2.14 GWh",
+        "95.51 / 19.04 GWh"
+      ],
+      [
+        "Gezira & Zamalek",
+        "32,172",
+        "77.87 / 19.71 GWh",
+        "3.85 / 2.09 GWh",
+        "81.72 / 21.80 GWh"
+      ],
+      [
+        "Dokki & Agouza",
+        "13,864",
+        "23.08 / 10.19 GWh",
+        "1.59 / 1.02 GWh",
+        "24.66 / 11.21 GWh"
+      ]
+    ],
+    "foot": [
+      [
+        "All districts",
+        "97,168",
+        "315.25 / 86.68 GWh",
+        "12.54 / 8.19 GWh",
+        "327.79 / 94.87 GWh"
+      ]
+    ],
+    "note": "GWh/yr cells show estimated electricity use / potential rooftop solar production from suitable roofs. People per apartment: 4.0 (CAPMAS Egypt Census 2017, editable planning estimate). Real OSM: 643 buildings · 495 homes · 22,932 apartments · ≈ 91,728 residents · 315.25 GWh/yr use · 86.68 GWh/yr rooftop solar potential (57.8 MWp across 643 roofs). Illustrative (not mapped): 217 buildings · 140 homes · 1,360 apartments · ≈ 5,440 residents · 12.54 GWh/yr use · 8.19 GWh/yr rooftop solar potential (5.5 MWp across 217 roofs). Both are planning estimates, not meter data or a census; solar uses 1,500 kWh/kWp/yr (fallback, not PVGIS).",
+    "ranking": 8,
+    "rankingSummary": "Top 8 of 854 suitable roofs · 11 excluded from the ranking (no roof, blocked or unsuitable).",
+    "bodyClass": "ready portfolio-open"
+  },
+  "finalErrors": {
+    "pageErrors": [],
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    ]
+  }
+}

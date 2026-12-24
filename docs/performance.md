@@ -2,6 +2,37 @@
 
 Measured on 2026-12-22 before and after the Phase 8 optimisations. Raw captures: `docs/audit/phase8-perf-before.json` and `docs/audit/phase8-perf-after.json`.
 
+## Phase 12: instancing, dense illustrative infill, ground, club and life (before / after)
+
+Goal: keep every building clickable while cutting draw calls, and stay at or above 90 FPS on High in overview, street and night views on the RTX 3050 laptop. Measured on 2026-12-23 with the same machine, viewport (1440×900, DPR1), Brave headless flags and paused clear-noon/night method as below. Raw captures: `docs/audit/buildings-perf-phase12-before.json` (Phase 11 state: 652 buildings, 2,335 calls in overview), `buildings-perf-phase12-instanced.json`, `buildings-perf-phase12-ground.json`, `buildings-perf-phase12-club.json` and `buildings-perf-phase12-final.json` (final 860-building state). Same-camera before/after captures: `docs/audit/buildings-phase12-before-*.png` and `buildings-phase12-{instanced,ground,club}-*.png` (overview, downtown, Zamalek, Dokki, Garden City); final UI captures: `docs/audit/phase12-final-*.png`.
+
+| Stage (overview high, day) | Draw calls | Triangles | Geometries / meshes | Instanced | Materials | JS heap | FPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phase 11 before (652 buildings) | 2,335 | 173,662 | 1,351 / 2,355 | 35 | 124 | 106.6 MB | 91.9 |
+| Building visuals instanced (652) | 937 | 173,662 | 47 / 957 | 64 | 124 | 95.6 MB | 120.3 |
+| + ground textures/extras (652) | 939 | 178,186 | 49 / 959 | 64 | 126 | 100.6 MB | 120.4 |
+| + 860 buildings + club + details | 970 | 190,180 | 81 / 994 | 75 | 151 | 142.8 MB | 120.1 |
+| Final: + 180 people + 5 boats (860) | 802 | 303,884 | 208 / 822 | 78 | 161 | 125.1 MB | 120.4 |
+
+Final Phase 12 states (High, 1440×900, DPR1, paused, 2.6 s rAF windows; `buildings-perf-phase12-final.json`):
+
+| State | Draw calls | Triangles | FPS | Frame median / p95 | Camera distance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Overview, day (High) | 802 | 303,884 | 120.4 | 8.3 / 8.5 ms | 2,942 |
+| Street view preset, day (High) | 457 | 2,283,825 | 120.4 | 8.3 / 8.5 ms | 55 |
+| Downtown close-up, day (High) | 689 | 2,292,814 | 120.2 | 8.3 / 8.5 ms | 695 |
+| Overview, night 20:00 (High) | 808 | 526,388 | 120.2 | 8.3 / 8.5 ms | 2,942 |
+| Street view preset, night (High) | 454 | 2,505,821 | 120.2 | 8.3 / 8.5 ms | 55 |
+| Downtown close-up, night (High) | 677 | 2,514,158 | 120.2 | 8.3 / 8.5 ms | 695 |
+| Downtown close-up, day (Low) | 162 | 153,694 | 120.7 | 8.3 / 8.5 ms | 695 |
+| Restored High | 689 | 2,292,554 | 120.3 | 8.3 / 8.5 ms | 695 |
+
+- **Target met on this machine:** measured FPS is above 120 (the headless ~120 Hz rAF cap) in overview, street, close-up and night views on High, and Low quality stays above 120; the ≥90 FPS target is met in every required view on the RTX 3050. Because the headless cadence caps near 120, this shows no measured lag on this machine, not headroom on weaker GPUs. `pageErrors` is empty; the only console error is the expected upstream PVGIS 502.
+- **What instancing changed (652-building step):** building visual bodies, roofs and detail props were moved to `InstancedMesh` batches while lightweight logical body/roof/detail meshes stay in `city.obstacles`/`city.pickables` (not added to the scene) so click/pick, roof slot grids, shading and the bridge-night code keep working unchanged. Overview draw calls fell **2,335 → 937 (−60%)** and meshes **2,355 → 957**, geometries **1,351 → 47**, with identical triangles and FPS at the cap. Scene traversal counts 822 meshes in the final state because the logical pick/obstacle meshes remain in memory; only instanced visuals are drawn.
+- **Cost of the Phase 12 content:** adding 208 net effective buildings (860 vs 652), the club, ground meshes, extra details, 180 instanced people (3 batches) and 5 boats (82 night-light meshes, 93 total `city.nightLights`) raises overview triangles to 303,884 and close/street triangles to ~2.3–2.5M because the facade/window batches cover more buildings and denser detail is visible up close. Road/facade costs dominate street close-ups. `city.facadeMeshes` (25 batches incl. 6 lit overlays), lamps (4 instanced meshes), traffic signals and clouds remain shared; there is no per-building material or geometry in the rendered scene.
+- **Memory and load:** JS heap rose from ~106.6 MB (Phase 11) to ~125–140 MB depending on view/GC timing; single samples, not peak RSS. `body.ready` wall time was 4,940 ms in the final run vs 3,413 ms in the before run; this is a single-run measure including CDN latency, texture decode and the larger data/geometry set, not a repeatable benchmark. First heatmap toggle additionally computes roof grids for 860 roofs (~0.7 s measured in the page) and caches them.
+- **Limits:** these are headless Chromium captures on one RTX 3050 laptop, with FPS capped by the ~120 Hz headless compositor; no GPU timestamp queries or real display refresh tests were done, and slower GPUs or high-DPI displays should expect lower FPS with Low quality as the mitigation. Street view's 2.3–2.5M triangles and night's +220k triangles (lit overlays, 93 night lights) are the main remaining costs; no road/bridge merging or facade-lighting redesign was attempted.
+
 ## Phase 11: dense infill, night lighting and panel-layout cost (before / after)
 
 Measured on 2026-12-23 before and after adding 316 OSM buildings plus night lighting (336 -> 652 roofs, 938 lamp fixtures, 6 additive lit-window batches), with the same machine, viewport, Brave flags and paused clear-noon method as below. Raw captures: `docs/audit/buildings-perf-phase11-before.json` and `docs/audit/buildings-perf-phase11-after.json`. Same-camera captures: `docs/audit/buildings-phase11-before-{overview,downtown,zamalek,dokki,garden-city}.png` and `buildings-phase11-after-*.png`; fixed-camera day/night pairs: `docs/audit/buildings-phase11-day-*.png` / `buildings-phase11-night-{overview,downtown,new-home,nile}.png`.

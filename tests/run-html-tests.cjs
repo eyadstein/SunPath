@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 
 const APP = process.env.SUNPATH_URL || 'http://localhost:8000';
-const tests = ['investor', 'electricity', 'panels', 'solar', 'sun', 'weather', 'visuals', 'calendar', 'living', 'geography', 'performance'];
+const tests = ['investor', 'electricity', 'panels', 'solar', 'sun', 'weather', 'visuals', 'calendar', 'living', 'geography', 'performance', 'extra'];
 
 function chromiumExecutable() {
   const env = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;

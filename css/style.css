@@ -117,3 +117,18 @@ body.touring .side-left,body.touring .inspector,body.touring .portfolio{display:
 .elec-inputs input{padding:5px 6px;font-size:9px}
 #elec-sources a{color:#9fc9d6;text-decoration:underline}
 #elec-balance{color:#cfe0dd}
+.search-box{display:grid;gap:5px;margin-top:10px}
+.search-box label{margin-top:0;font-size:10px;color:#c7d6d4}
+#building-search{width:100%;min-width:0;padding:7px 8px;border:1px solid var(--edge);border-radius:6px;background:#10272f;color:var(--ink);font:10px 'DM Mono',monospace}
+#building-search::placeholder{color:#7e9492}
+.search-results{list-style:none;margin:0;padding:3px;display:grid;gap:2px;max-height:170px;overflow-y:auto;border:1px solid var(--edge);border-radius:6px;background:#0b2028f2}
+.search-result{width:100%;text-align:left;padding:6px 7px;border:0;border-radius:4px;background:transparent;color:var(--ink);font:10px Manrope,sans-serif;cursor:pointer}
+.search-result:hover,.search-result:focus-visible{background:#204550;outline:none}
+.search-empty{padding:6px 7px;color:var(--muted);font-size:10px}
+.control-panel .toggle-row{display:flex;align-items:center;gap:6px;font-size:10px;color:#c7d6d4;cursor:pointer}
+.toggle-row input[type=checkbox]{width:13px;height:13px;margin:0;accent-color:var(--gold)}
+#heatmap-legend{margin:5px 0 0;font-size:9px}
+.estimate-tag{display:inline-block;padding:1px 5px;border:1px solid #f5bc4d55;border-radius:4px;color:#efc771;font:500 8px 'DM Mono',monospace;letter-spacing:.05em;text-transform:uppercase;vertical-align:middle}
+.district-table{min-width:390px}
+.district-table td{white-space:nowrap;min-width:0;font-size:8px}
+.district-table tfoot th,.district-table tfoot td{border-top:1px solid #ffffff30;font-weight:600;color:#f2e7c9}

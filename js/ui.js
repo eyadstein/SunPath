@@ -14,6 +14,9 @@ import {
 import { rooftopRanking, compareBuildings, suitabilityLabel } from './investor.js';
 import { buildSolarReport, reportFileName } from './report.js';
 import {
+  homeOccupancy, districtSummary, searchBuildings, DEFAULT_HOUSEHOLD_SIZE, HOUSEHOLD_SIZE_SOURCE,
+} from './districts.js';
+import {
   createElectricityAssumptions, normalizeAssumptions, buildingElectricity, hourlyBalance, annualSolarBalance,
   assumptionsEdited, ELECTRICITY_ASSUMPTION_FIELDS,
 } from './electricity.js';
@@ -32,13 +35,14 @@ export function initUI() {
   const fallbackShares = monthlySolarShares();
   const state = {
     dayOfYear: +day.value, hour: 12, playing: true, daysPerSecond: 1 / 120,
+    householdSize: DEFAULT_HOUSEHOLD_SIZE,
     weatherMode: 'live',
     weather: loadingWeather('Loading Open-Meteo data for selected date', initialLabel),
     soiling: .025,
     pvgis: { status: 'loading', data: null, error: null },
   };
   let selected = null, selectedBuilding = null, lastRainDay = -10, panelApi = null, roofInfo = null;
-  let cityRoofBuildings = [], focusBuilding = null, compare = [];
+  let cityRoofBuildings = [], cityAllBuildings = [], focusBuilding = null, compare = [];
   let electricityAssumptions = createElectricityAssumptions();
   let elecChartKey = '';
   const dayCache = new Map();
@@ -248,6 +252,82 @@ export function initUI() {
     button.textContent = inCompare ? 'Added to compare ✓' : 'Add to compare';
     button.disabled = !selectedBuilding || inCompare;
   }
+  function updateOccupancy() {
+    const el = $('occupancy-status');
+    if (!el || !selected) return;
+    const occ = homeOccupancy(selected, {
+      householdSize: state.householdSize,
+      flatAreaM2: electricityAssumptions.flatAreaM2,
+      floorHeightM: electricityAssumptions.floorHeightM,
+    });
+    if (!occ.applicable) { el.textContent = occ.basis; return; }
+    const fmtInt = value => Math.round(value).toLocaleString('en-US');
+    el.textContent = `${occ.floors} floor${occ.floors === 1 ? '' : 's'} · ${occ.apartments} apartment${occ.apartments === 1 ? '' : 's'} · ${occ.peoplePerApartment.toFixed(1)} people/apartment · ≈ ${fmtInt(occ.residents)} residents. ${occ.basis}${occ.edited ? ' Household size is user-edited.' : ''}`;
+  }
+  function renderDistricts() {
+    const table = $('district-table'), note = $('district-note');
+    if (!table || !note) return;
+    const buildings = cityAllBuildings.length ? cityAllBuildings : cityRoofBuildings;
+    if (!buildings.length) {
+      table.replaceChildren();
+      note.textContent = 'District totals become available once the city model has loaded.';
+      return;
+    }
+    const y = currentYield();
+    const summary = districtSummary(buildings, {
+      yieldKwhPerKwp: y.value, electricityAssumptions, householdSize: state.householdSize,
+    });
+    const fmtInt = value => Math.round(value || 0).toLocaleString('en-US');
+    const gwh = value => ((value || 0) / 1e6).toFixed(2);
+    const thead = document.createElement('thead'), headRow = document.createElement('tr');
+    for (const label of ['District', 'Residents (est.)', 'Real OSM: use / solar', 'Illustrative: use / solar', 'Total: use / solar']) {
+      const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = document.createElement('tbody');
+    const addRow = (name, residents, real, illustrative, total) => {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th'); th.scope = 'row'; th.textContent = name; tr.append(th);
+      for (const text of [
+        fmtInt(residents),
+        `${gwh(real.consumptionKwh)} / ${gwh(real.productionKwh)} GWh`,
+        `${gwh(illustrative.consumptionKwh)} / ${gwh(illustrative.productionKwh)} GWh`,
+        `${gwh(total.consumptionKwh)} / ${gwh(total.productionKwh)} GWh`,
+      ]) { const td = document.createElement('td'); td.textContent = text; tr.append(td); }
+      return tr;
+    };
+    for (const d of summary.districts) tbody.append(addRow(d.name, d.total.residents, d.real, d.illustrative, d.total));
+    table.replaceChildren(thead, tbody);
+    const tfoot = document.createElement('tfoot');
+    tfoot.append(addRow('All districts', summary.total.residents, summary.real, summary.illustrative, summary.total));
+    table.append(tfoot);
+    const bucketText = b => `${fmtInt(b.buildings)} buildings · ${fmtInt(b.homes)} homes · ${fmtInt(b.apartments)} apartments · ≈ ${fmtInt(b.residents)} residents · ${gwh(b.consumptionKwh)} GWh/yr use · ${gwh(b.productionKwh)} GWh/yr rooftop solar potential (${(b.solarKwp / 1000).toFixed(1)} MWp across ${fmtInt(b.suitableRoofs)} roofs)`;
+    note.textContent = `GWh/yr cells show estimated electricity use / potential rooftop solar production from suitable roofs. People per apartment: ${summary.occupancy.householdSize.toFixed(1)} (${HOUSEHOLD_SIZE_SOURCE.label}, editable planning estimate). Real OSM: ${bucketText(summary.real)}. Illustrative (not mapped): ${bucketText(summary.illustrative)}. Both are planning estimates, not meter data or a census; solar uses ${Math.round(y.value).toLocaleString('en-US')} kWh/kWp/yr (${y.sourceShort}).`;
+  }
+  function renderSearch() {
+    const input = $('building-search'), list = $('search-results');
+    if (!input || !list) return;
+    const matches = searchBuildings(cityRoofBuildings, input.value, 8);
+    list.replaceChildren();
+    if (!input.value.trim()) { list.classList.add('hidden'); return; }
+    if (!matches.length) {
+      const li = document.createElement('li'); li.className = 'search-empty';
+      li.textContent = 'No matching buildings'; list.append(li); list.classList.remove('hidden'); return;
+    }
+    for (const building of matches) {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'search-result';
+      button.textContent = `${building.name} · ${building.kind || building.type || 'place'}${building.source === 'illustrative' ? ' (illustrative)' : ''}`;
+      button.title = `Focus ${building.name}`;
+      button.onclick = () => {
+        input.value = building.name; list.classList.add('hidden');
+        focusBuilding?.(building);
+      };
+      li.append(button); list.append(li);
+    }
+    list.classList.remove('hidden');
+  }
   function renderRanking() {
     const list = $('ranking-list'), summaryEl = $('ranking-summary'), note = $('ranking-note');
     if (!Array.isArray(cityRoofBuildings) || !cityRoofBuildings.length || !panelApi) {
@@ -353,6 +433,7 @@ export function initUI() {
   function refreshPortfolio() {
     if (portfolio.classList.contains('hidden')) return;
     renderRanking();
+    renderDistricts();
     renderCompare();
   }
   function openPortfolio() {
@@ -401,6 +482,11 @@ export function initUI() {
     const elecDays = daysInMonth(p.month);
     const elecDay = hourlyBalance(elec, { month: p.month, dayOfMonth: p.day, solarDailyKwh: summary.monthlyKwh / elecDays, tariff: tariffValue });
     const elecAnnual = annualSolarBalance(elec, { annualSolarKwh: summary.annualKwh, monthlyShares: y.shares, tariff: tariffValue });
+    const occ = homeOccupancy(selected, {
+      householdSize: state.householdSize,
+      flatAreaM2: electricityAssumptions.flatAreaM2,
+      floorHeightM: electricityAssumptions.floorHeightM,
+    });
     const electricity = elec.applicable ? {
       applicable: true, kind: elec.kind, label: elec.label, floors: elec.floors,
       grossAreaM2: elec.grossAreaM2, flats: elec.flats,
@@ -446,6 +532,11 @@ export function initUI() {
       },
       cleaning: { text: $('cleaning-status').textContent },
       electricity,
+      occupancy: occ.applicable ? {
+        applicable: true, floors: occ.floors, apartments: occ.apartments,
+        peoplePerApartment: occ.peoplePerApartment, residents: occ.residents,
+        householdSize: occ.householdSize, edited: occ.edited, source: occ.source, basis: occ.basis,
+      } : { applicable: false, basis: occ.basis },
       finance: {
         tariff: $('tariff').value, installCost: $('install-cost').value,
         priceDate: $('price-date').value, priceSource: $('price-source').value.trim(),
@@ -456,6 +547,7 @@ export function initUI() {
         `Potential system size uses usable roof area × ${POTENTIAL_KWP_PER_M2} kWp/m²; installed capacity is the panels actually placed in the model.`,
         'Shading is a geometric raycast against modeled structures and roof obstacles, not a horizon or lidar survey.',
         'Electricity consumption is an editable estimate from building use, floors and footprint; residential use uses the EEHC derived average per subscriber × estimated flats; the other-use EUI is a regional placeholder, not an Egyptian type-specific measurement.',
+        'Home occupancy is an editable planning estimate from modeled floor area and household size; the default 4.0 people/apartment is based on the CAPMAS Egypt Census 2017 national average (dated national figure; Cairo/urban averages differ), not a census count.',
         'No tariff, installation price, subsidy or degradation is built in; finance values are user-entered only.',
         `Annual yield basis: ${Math.round(y.value).toLocaleString('en-US')} kWh/kWp/yr (${y.sourceShort}).`,
         'Geometry is from OpenStreetMap ODbL data with oriented-box approximations; traffic, people, birds and sound are illustrative.',
@@ -599,6 +691,8 @@ export function initUI() {
       const input = $(`assump-${field.key}`);
       if (input && document.activeElement !== input) input.value = String(electricityAssumptions[field.key]);
     }
+    const household = $('assump-householdSize');
+    if (household && document.activeElement !== household) household.value = String(state.householdSize);
   }
   function assumptionChanged() {
     const next = {};
@@ -608,7 +702,15 @@ export function initUI() {
     }
     electricityAssumptions = normalizeAssumptions(next);
     syncAssumptionInputs();
-    if (selected) updateElectricity();
+    if (selected) { updateElectricity(); updateOccupancy(); }
+    if (!portfolio.classList.contains('hidden')) refreshPortfolio();
+  }
+  function householdSizeChanged() {
+    const input = $('assump-householdSize');
+    const value = Number(input?.value);
+    state.householdSize = Number.isFinite(value) && value > 0 ? Math.min(20, Math.max(1, value)) : DEFAULT_HOUSEHOLD_SIZE;
+    if (input && document.activeElement !== input) input.value = String(state.householdSize);
+    updateOccupancy();
     if (!portfolio.classList.contains('hidden')) refreshPortfolio();
   }
   function updateSavings() {
@@ -697,6 +799,7 @@ export function initUI() {
     $('add-layout').disabled = !building.roof; $('clear-panels').disabled = !building.roof;
     $('shade-status').textContent = building.roof ? 'Measuring geometric shade across usable roof slots…' : 'No modeled roof — neighbor shading does not apply.';
     updateInstalled(installed, false);
+    updateOccupancy();
     updateCleaning();
   }
   function cleanIfRaining() {
@@ -778,12 +881,41 @@ export function initUI() {
     $(id).onchange = financeChanged;
   }
   syncAssumptionInputs();
-  $('elec-assumption-note').textContent = 'Published figures: EEHC 2023/24 derived residential average; Elharidi et al. 2017 office; IOP 2019 hospital; ASEJ 2022 mosque. Flat area, floor height, seasonal factors and the other-use placeholder are editable planning assumptions (Energies 2019 regional EUI). Changes apply to the inspector, ranking, comparison and exported report.';
+  $('elec-assumption-note').textContent = 'Published figures: EEHC 2023/24 derived residential average; Elharidi et al. 2017 office; IOP 2019 hospital; ASEJ 2022 mosque. Flat area, floor height, people per apartment (CAPMAS 2017 national average ≈ 4.0, editable estimate), seasonal factors and the other-use placeholder are editable planning assumptions (Energies 2019 regional EUI). Changes apply to the inspector, districts, ranking, comparison and exported report.';
   for (const field of ELECTRICITY_ASSUMPTION_FIELDS) {
     const input = $(`assump-${field.key}`);
     if (!input) continue;
     input.oninput = assumptionChanged;
     input.onchange = assumptionChanged;
+  }
+  const householdInput = $('assump-householdSize');
+  if (householdInput) {
+    householdInput.value = String(state.householdSize);
+    householdInput.oninput = householdSizeChanged;
+    householdInput.onchange = householdSizeChanged;
+  }
+  const searchInput = $('building-search'), searchList = $('search-results');
+  if (searchInput) {
+    searchInput.oninput = renderSearch;
+    searchInput.onkeydown = event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        const first = searchBuildings(cityRoofBuildings, searchInput.value, 1)[0];
+        if (first) {
+          searchInput.value = first.name; searchList?.classList.add('hidden');
+          focusBuilding?.(first);
+        }
+      } else if (event.key === 'Escape') {
+        searchInput.value = ''; renderSearch();
+      }
+    };
+  }
+  const heatmapToggle = $('heatmap-toggle');
+  if (heatmapToggle) {
+    heatmapToggle.onchange = () => {
+      const on = panelApi?.setHeatmap ? panelApi.setHeatmap(heatmapToggle.checked) : false;
+      $('heatmap-legend')?.classList.toggle('hidden', !on);
+    };
   }
   return {
     state, select, setSolar, tick,
@@ -791,11 +923,17 @@ export function initUI() {
       panelApi = panels;
       $('add-layout').onclick = panels.addLayout;
       $('clear-panels').onclick = panels.clear;
+      const toggle = $('heatmap-toggle');
+      if (toggle && panels.setHeatmap) {
+        toggle.checked = !!panels.setHeatmap(toggle.checked);
+        $('heatmap-legend')?.classList.toggle('hidden', !toggle.checked);
+      }
     },
     bindCity(city, handlers = {}) {
       const places = (city?.pickables || []).map(mesh => mesh.userData?.building).filter(Boolean);
       if (!places.length) places.push(...(city?.roofs || []).map(roof => roof.userData?.building).filter(Boolean));
       cityRoofBuildings = [...new Set(places)];
+      cityAllBuildings = Array.isArray(city?.buildings) ? city.buildings.slice() : [];
       focusBuilding = typeof handlers.focusBuilding === 'function' ? handlers.focusBuilding : null;
     },
     setPlaying, setControlsOpen, closeOverlays, applyPreset, exportReport, buildReport,

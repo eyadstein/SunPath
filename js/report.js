@@ -103,6 +103,16 @@ export function buildSolarReport(data = {}) {
     }
   }
 
+  const occ = data.occupancy;
+  if (occ && occ.applicable) {
+    lines.push('## Home occupancy estimate', '');
+    lines.push(`- Estimated residents: ≈ ${fmt(occ.residents)} people across ${fmt(occ.apartments)} apartment${occ.apartments === 1 ? '' : 's'} in ${fmt(occ.floors)} storey${occ.floors === 1 ? '' : 's'}`);
+    lines.push(`- People per apartment used: ${fmt(occ.peoplePerApartment, 1)} (${occ.edited ? 'edited by user' : 'default national average assumption'})`);
+    if (occ.source) lines.push(`- Household size source: ${occ.source.citation} ${occ.source.date}. ${occ.source.url}`);
+    if (occ.basis) lines.push(`- Basis: ${occ.basis}`);
+    lines.push('- Occupancy is an illustrative planning estimate from modeled floor area and a dated national household-size assumption, not a census count or tenancy record.', '');
+  }
+
   lines.push('## Weather and soiling', '');
   lines.push(`- Weather snapshot: ${weather.label || DASH} — ${weather.meta || DASH}`);
   if (weather.loading) lines.push('- Weather was still loading at export time; power and cleaning figures use the labeled fallback until data arrives.');
@@ -125,6 +135,8 @@ export function buildSolarReport(data = {}) {
   lines.push(`- Map geometry: ${ATTRIBUTION.text}, ${ATTRIBUTION.license} (${ATTRIBUTION.url})`);
   lines.push('- Weather: Open-Meteo (CC BY 4.0) when available; otherwise the labeled fallback scenario.');
   lines.push('- Yield: PVGIS v5.3 (European Commission JRC) when available; otherwise the labeled 1,500 kWh/kWp/yr fallback.');
-  lines.push('- Visuals, traffic, people and sound are procedural illustrative content, not surveyed Cairo data.', '');
+  lines.push('- Household size assumption: CAPMAS, Egypt Population, Housing and Establishments Census 2017 national average ≈ 4.0 persons/household (dated national planning estimate; Cairo/urban averages differ).');
+  lines.push('- Ground textures: ambientCG CC0 1.0 colour/normal maps for asphalt, paving, grass and concrete; see docs/credits.md.');
+  lines.push('- Illustrative content (not OpenStreetMap): 210 generated infill buildings, ground plazas/parking/lawns, the Al Ahly Sporting Club (Gezira) model inside OSM way 28829888 with no official badge or logo, five Nile boats, people, traffic and sound are planning/illustrative content, not surveyed Cairo data.', '');
   return lines.join('\n');
 }

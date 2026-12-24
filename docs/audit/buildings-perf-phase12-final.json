@@ -1,0 +1,343 @@
+{
+  "measuredAt": "2026-12-23T05:19:33.119Z",
+  "label": "phase12-final",
+  "readyWall": 4940,
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+  ],
+  "presets": {
+    "overview": {
+      "target": [
+        -741.9934569401789,
+        0,
+        -563.7540000000606
+      ],
+      "offset": [
+        1512,
+        1400,
+        2100
+      ]
+    },
+    "tower": {
+      "target": [
+        -1097.2830511919574,
+        70,
+        -180.18019999985498
+      ],
+      "offset": [
+        273.6,
+        170,
+        380
+      ]
+    },
+    "tahrir": {
+      "target": [
+        -202.60275885956267,
+        6,
+        -381.2192979999845
+      ],
+      "offset": [
+        380,
+        260,
+        520
+      ]
+    },
+    "nile": {
+      "target": [
+        -635.1442424771118,
+        5,
+        36.2611292094238
+      ],
+      "offset": [
+        720,
+        380,
+        760
+      ]
+    },
+    "rooftop": {
+      "target": [
+        265.9034733869212,
+        22.45,
+        -265.29600000016717
+      ],
+      "offset": [
+        150,
+        110,
+        180
+      ]
+    },
+    "street": {
+      "target": [
+        60,
+        3.2,
+        -272
+      ],
+      "offset": [
+        52,
+        3.4,
+        -19
+      ]
+    }
+  },
+  "overviewDayHigh": {
+    "label": "overviewDayHigh",
+    "render": {
+      "calls": 802,
+      "triangles": 303884,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 200,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 0,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 125.1,
+    "fps": 120.4,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 2942,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "streetDayHigh": {
+    "label": "streetDayHigh",
+    "render": {
+      "calls": 457,
+      "triangles": 2283825,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 209,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 25,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 127.9,
+    "fps": 120.4,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 55,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "closeDayHigh": {
+    "label": "closeDayHigh",
+    "render": {
+      "calls": 689,
+      "triangles": 2292814,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 209,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 25,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 127,
+    "fps": 120.2,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 695,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "overviewNightHigh": {
+    "label": "overviewNightHigh",
+    "render": {
+      "calls": 808,
+      "triangles": 526388,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 209,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 6,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 137.7,
+    "fps": 120.2,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 2942,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "streetNightHigh": {
+    "label": "streetNightHigh",
+    "render": {
+      "calls": 454,
+      "triangles": 2505821,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 209,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 31,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 140.2,
+    "fps": 120.2,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 55,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "closeNightHigh": {
+    "label": "closeNightHigh",
+    "render": {
+      "calls": 677,
+      "triangles": 2514158,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 209,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 31,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 139.9,
+    "fps": 120.2,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 695,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "closeDayLow": {
+    "label": "closeDayLow",
+    "render": {
+      "calls": 162,
+      "triangles": 153694,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 209,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 0,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 143.7,
+    "fps": 120.7,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 695,
+    "pixelRatio": 1,
+    "shadowMap": false
+  },
+  "closeDayRestored": {
+    "label": "closeDayRestored",
+    "render": {
+      "calls": 689,
+      "triangles": 2292554,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 209,
+      "textures": 24
+    },
+    "materials": 161,
+    "geometries": 208,
+    "meshes": 822,
+    "instanced": 78,
+    "shadowCasters": 497,
+    "facadeVisible": 25,
+    "facadeTotal": 31,
+    "roofs": 860,
+    "pickables": 2045,
+    "buildings": 860,
+    "boats": 5,
+    "people": 180,
+    "heapUsedMB": 139.2,
+    "fps": 120.3,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 695,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "finalConsoleErrors": [
+    "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+  ],
+  "finalPageErrors": []
+}

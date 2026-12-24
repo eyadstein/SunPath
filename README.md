@@ -45,11 +45,27 @@ Everything is an indicative planning model, not a structural, financial or engin
 | --- | --- |
 | ![New OSM home close-up in daylight](docs/audit/buildings-phase11-day-new-home.png) | ![New OSM home close-up at night with lit windows and lamp pools](docs/audit/buildings-phase11-night-new-home.png) |
 
-More captures live in `docs/audit/` (landmarks, weather presets, facades, traffic, tour, report, ranking, slow loading, WebGL error, Phase 11 day/night pairs).
+| Phase 12 street view, day | Phase 12 street view, night |
+| --- | --- |
+| ![Street-level view with pedestrians, shops and textured pavement](docs/audit/phase12-final-street.png) | ![Street-level view at night with lit windows and lamps](docs/audit/phase12-final-night-street.png) |
+
+| Al Ahly Club Gezira | Nile boats with wakes, night |
+| --- | --- |
+| ![Al Ahly Club Gezira pitches, courts, pool and trees](docs/audit/phase12-final-club.png) | ![Five Nile boats at night with warm lights and wakes](docs/audit/phase12-final-boats-night.png) |
+
+| Suitability heatmap | District production vs consumption |
+| --- | --- |
+| ![Roof suitability heatmap in city overview](docs/audit/phase12-final-heatmap-overview.png) | ![Portfolio panel with district totals and ranking](docs/audit/phase12-final-portfolio.png) |
+
+More captures live in `docs/audit/` (landmarks, weather presets, facades, traffic, tour, report, ranking, slow loading, WebGL error, Phase 11 day/night pairs, Phase 12 overview/street/boats/heatmap/occupancy/search/club captures).
 
 ## Features
 
-- **Real geography and dense city.** Central-Cairo window (30.0385–30.0605 N, 31.213–31.243 E) built from OpenStreetMap: Nile branches and shoreline, roads, bridges, parks, lamps, trees, 645 OSM building footprints as oriented-box approximations, Cairo Tower and landmarks, plus 7 clearly labelled illustrative service buildings (652 buildings total). The Phase 11 infill adds 316 OSM buildings (homes, offices, a hospital, schools and shops) with recognisable accents for homes, shops, hotels, cafes, restaurants, hospitals, churches and schools; heights without OSM tags are labelled `approximate estimate`.
+- **Real geography and dense city.** Central-Cairo window (30.0385–30.0605 N, 31.213–31.243 E, unchanged) built from OpenStreetMap: Nile branches and shoreline, roads, bridges, parks, lamps, trees, 645 raw OSM building footprints (oriented-box approximations), Cairo Tower and landmarks, plus 7 original illustrative service buildings. **Phase 12 effective scene: 860 buildings** = 643 OSM (two club-overlap OSM ways excluded) + 217 illustrative (the 7 original + 210 generated homes, shops, restaurants, cafes, hotels and markets). Generated buildings carry `source: "illustrative"`, an illustrative location/height label and deterministic districts, plus instanced residential details (balconies, shutters, AC units, dishes, water tanks, signs, entrances). Heights without OSM tags remain labelled `approximate estimate`.
+- **Textured ground.** Asphalt streets, paving sidewalks, curbs, crossings, plazas, parking and grass use compressed local CC0 ambientCG colour/normal textures with world-space UVs and per-material tiles to avoid visible repetition; credits in [docs/credits.md](docs/credits.md).
+- **Al Ahly Club Gezira.** The real OSM `leisure=sports_centre` site (way 28829888) near Cairo Tower, cleared of generated buildings, carries a textured grass training pitch with white lines and goals, a second pitch, courts, pool, sports hall, clubhouse, gates, trees and red accents (illustrative internal features, no official logo).
+- **Solar tools.** Suitability heatmap over the 860 roofs (green high → amber low → grey unsuitable/zero usable, restores on off), building search by name/use, and a district production-vs-consumption table that totals real OSM and illustrative buildings separately and together.
+- **Home occupancy and districts.** Homes show floors, estimated apartments, people per apartment and residents using an editable, labelled CAPMAS Egypt Census 2017 national household-size estimate (default 4.0); five planning districts show residents, estimated electricity use and rooftop solar potential, split into real OSM vs illustrative.
 - **Sun, sky and time.** Non-leap 365-day calendar; hour, day, month and day-of-month controls; play/pause and time-lapse speed; sun position, day length, sky/light colour transition, shadows, night sky, moon phase, 938 street-lamp fixtures with instanced warm pools, and additive lit-window batches that follow type/hour schedules (homes bright in the evening, offices mostly dark at night, retail/restaurants lit late).
 - **Electricity use and solar balance.** Estimated daily, monthly and annual electricity use by building use, size and season: homes use estimated flats × an Egyptian household average, other uses use editable EUIs with cited sources and a clearly marked regional placeholder where no Egyptian benchmark exists. The inspector shows an hourly consumption-vs-solar chart, self-consumption coverage, surplus/shortfall and savings (only when the user enters a tariff); the same estimates feed ranking, comparison and the exported report.
 - **Weather.** Live / forecast / historical Open-Meteo data through the local server with date and range checks, plus Clear, Cloudy, Dusty wind and Rain presets for scene effects and power physics.
@@ -57,8 +73,8 @@ More captures live in `docs/audit/` (landmarks, weather presets, facades, traffi
 - **Solar intelligence.** Potential vs installed system, suitability reasons, geometric shading status, monthly/annual energy with PVGIS or the labelled 1,500 kWh/kWp/year fallback, soiling and cleaning schedule with rain effects.
 - **Finance.** User-entered EGP/kWh tariff, installation cost, price date and source; gross annual value, simple payback and a dated basis note. No built-in tariffs.
 - **Investor tools.** Rooftop suitability ranking (top 8), compare up to 3 buildings, click a ranking row to focus the building, and a Markdown report export for the selected building.
-- **Guided tour and camera.** Five-step tour, five camera presets, overview/tower buttons, orbit/pan/zoom with mouse, touch tap/orbit/pinch.
-- **Living city.** Procedural traffic with timed signals, pedestrians, birds, wind-swayed trees, procedural PBR materials and optional Web Audio ambience (synthesised, off by default).
+- **Guided tour and camera.** Five-step tour, six camera presets (including the street-level **Street view**), overview/tower buttons, orbit/pan/zoom with mouse, touch tap/orbit/pinch.
+- **Living city.** Procedural traffic with timed signals, 180 varied instanced pedestrians walking/waiting/crossing/riding, five Nile boats (felucca, motorboat, cruiser, floating restaurant, ferry) with wakes and warm night lights, birds, wind-swayed trees, textured PBR materials and optional Web Audio ambience (synthesised, off by default).
 - **Quality and performance.** City-wide instanced facades, shared materials/geometries, facade distance LOD, instanced clouds, and a High/Low graphics quality setting. See [docs/performance.md](docs/performance.md).
 - **Resilience.** Loading overlay, 12 s slow-load message naming jsDelivr, WebGL failure message, labelled weather/PVGIS errors with Retry, and post-load offline fallbacks.
 
@@ -83,8 +99,9 @@ Open <http://localhost:8000>.
 - **Click / tap a building or roof:** select it and open the inspector; hover a roof for its slot grid
 - **Solar panel:** hour, day, month, day-of-month, play/pause, speed, weather mode, graphics quality, sound toggle and volume
 - **Camera panel:** camera preset, Overview, Cairo Tower, Start tour
-- **Inspector:** suitability, layout, shading, energy basis, soiling/cleaning, finance, Add layout, Clear panels, Add to compare, Export report
-- **Rankings & compare:** top 8 roofs, compare table up to 3 buildings
+- **Inspector:** suitability, occupancy estimate (homes), layout, shading, energy basis, soiling/cleaning, finance, Add layout, Clear panels, Add to compare, Export report
+- **Search & heatmap:** search buildings by name or use; toggle the roof suitability heatmap and its legend
+- **Rankings & compare:** top 8 roofs, district production-vs-consumption table, compare table up to 3 buildings
 
 ## Architecture
 
@@ -94,11 +111,12 @@ Plain JavaScript ES modules and Three.js r170 (via CDN import map). `js/main.js`
 | --- | --- |
 | `index.html`, `css/style.css` | Interface markup, loading overlay, styles, responsive/touch layout |
 | `js/main.js` | Scene bootstrap, wiring, frame loop, presets, tour, project-selection focus, sound UI, quality and LOD |
-| `js/cairo-data.js` | Committed OSM extract for the central-Cairo window (roads, bridges, Nile, 652 buildings (645 OSM, 7 illustrative), parks, trees, lamps, landmarks) |
+| `js/cairo-data.js` | Committed raw OSM extract for the central-Cairo window (roads, bridges, Nile, 652 buildings (645 OSM, 7 illustrative), parks, trees, lamps, landmarks) |
+| `js/extra-data.js` | Generated by `scripts/generate_extra.py`: Al Ahly club boundary/features, 2 excluded club-overlap OSM ids, 210 illustrative buildings, ground extras, 5 districts, 5 boat routes |
 | `js/geography.js` | Local projection (1 unit = 1 m, +X east, −Z north), window bounds, polygon area, building descriptions |
-| `js/city.js` | Builds ground, water, roads, bridges, buildings, tower, parks, trees, palms, 938 street-lamp fixtures; shared material/geometry caches; building accents; night lighting state; animated water |
+| `js/city.js` | Builds ground (textured streets/pavements/curbs/crossings/plazas/parking/grass), water, roads, bridges, 860 effective buildings rendered as instanced bodies/roofs/details with logical pick/obstacle meshes, Al Ahly club, tower, parks, trees, palms, 938 street-lamp fixtures; shared caches; night lighting state; animated water |
 | `js/facades.js` | Facade window/balcony profile per building kind; batches windows, 6 additive lit-window batches and balconies city-wide into instanced meshes; hourly lit schedules |
-| `js/materials.js` | Cached procedural PBR materials and in-code textures |
+| `js/materials.js` | Local CC0 colour/normal ground textures with world-space tiles, plus procedural water/bump textures |
 | `js/sun.js` | Sun position, day length, lighting/sky colour, moon phase/direction, stars, shadow toggle |
 | `js/calendar.js` | Non-leap month lengths, names, day-of-year conversions |
 | `js/solar.js` | Shared constants, tilted-plane sun incidence, monthly shares, energy summary, cleaning date, roof suitability |
@@ -108,7 +126,9 @@ Plain JavaScript ES modules and Three.js r170 (via CDN import map). `js/main.js`
 | `js/weather.js` | Weather presets, Open-Meteo payload normalisers, summaries and physics inputs |
 | `js/weather-effects.js` | Clouds (instanced), rain, dust, fog and tint effects |
 | `js/traffic.js` | Procedural vehicles, routes and timed traffic signals |
-| `js/people.js` | Procedural pedestrians (walking, waiting, crossing, riding) |
+| `js/people.js` | 180 instanced procedural pedestrians (walking, waiting, crossing, riding) spread across city cells |
+| `js/boats.js` | Five Nile boats (felucca, motorboat, cruiser, floating restaurant, ferry) with wakes and night lights |
+| `js/districts.js` | Pure CAPMAS household-size occupancy estimates, district real-vs-illustrative production/consumption summary, building search |
 | `js/ambience.js` | Birds, wind-swayed trees/palms and Web Audio soundscape |
 | `js/quality.js` | Pure LOD and quality policy (`FACADE_LOD_DISTANCE = 2400`, DPR, shadows) |
 | `js/tour.js` | Camera presets and pure guided-tour state |
@@ -122,17 +142,21 @@ For a module-by-module walkthrough, data flow, common edits and pitfalls, see [d
 
 ## Data sources and attribution
 
-- **OpenStreetMap contributors** — map geometry in `js/cairo-data.js`, © OpenStreetMap contributors, ODbL 1.0. The 645 OSM footprints are stored as oriented-box approximations and heights are approximate; 7 service/demo buildings, procedural street-lamp fixtures and all procedural trees, traffic, people, birds, light pools and sound are team-authored simulation. Attribution appears in the UI footer, inspector and exported reports.
+- **OpenStreetMap contributors** — map geometry in `js/cairo-data.js` and the Al Ahly club boundary (way 28829888), © OpenStreetMap contributors, ODbL 1.0. OSM footprints are stored as oriented-box approximations and heights are approximate; 217 illustrative buildings (including 210 generated in Phase 12), club internal features, ground extras, boat routes, procedural street-lamp fixtures and all procedural trees, traffic, people, birds, light pools and sound are team-authored simulation, not OSM data. Attribution appears in the UI footer, inspector and exported reports.
+- **ambientCG** — eight local CC0 colour/normal ground textures (Asphalt033, PavingStones152, Grass004, Concrete034), credited in [docs/credits.md](docs/credits.md).
+- **CAPMAS Egypt Census 2017** — default 4.0 persons/household national average used as an editable, labelled planning estimate (not a census count or Cairo-specific average; verify before planning use).
 - **Open-Meteo** — weather forecasts, history and current conditions (data CC BY 4.0; free API terms for non-commercial use). Attribution link appears in the controls panel and reports.
 - **PVGIS v5.3 (European Commission JRC)** — annual and monthly PV yield when available; the 1,500 kWh/kWp/year fallback is an admitted assumption, not PVGIS data.
 - **Electricity benchmarks** — EEHC Annual Report 2023/2024 (residential subscriber average), Elharidi et al. 2017 (office), IOP Conference Series 2019 (hospital), Alexandria Engineering Journal 2022 (mosque) and Energies 2019 (regional placeholder for other uses). Citations, dates, URLs and model boundaries are shown in the inspector/report and detailed in [docs/data-sources.md](docs/data-sources.md).
-- **Three.js r170 + OrbitControls** (MIT, jsDelivr CDN); **DM Mono, Manrope, Playfair Display** (SIL OFL 1.1, Google Fonts CDN). All other textures, geometry and audio are generated in code.
+- **Three.js r170 + OrbitControls** (MIT, jsDelivr CDN); **DM Mono, Manrope, Playfair Display** (SIL OFL 1.1, Google Fonts CDN). Other textures, geometry and audio are generated in code.
 
 Full details, licences and the model boundary notes are in [docs/credits.md](docs/credits.md) and [docs/data-sources.md](docs/data-sources.md).
 
 ## Assumptions and limitations
 
-- **Model, not survey.** Buildings are oriented-box approximations of OSM footprints; 554 of 645 OSM heights are deterministic estimates without an OSM height/levels tag and are labelled `approximate estimate`. Roof obstacles are a small modelled set (tanks, stair bulkheads, domes etc.), not real rooftop surveys. Verify access, structure, shading, permits and installer quotes on site.
+- **Model, not survey.** Buildings are oriented-box approximations of OSM footprints; 554 of 645 OSM heights are deterministic estimates without an OSM height/levels tag and are labelled `approximate estimate`. The 210 generated illustrative buildings, ground extras, Al Ahly internal features, boat routes and 180 pedestrians are visual/planning estimates placed on free land/water, not proposals for those exact parcels. Roof obstacles are a small modelled set (tanks, stair bulkheads, domes etc.), not real rooftop surveys. Verify access, structure, shading, permits and installer quotes on site.
+- **Occupancy and districts are estimates.** Default 4.0 people/apartment is the dated CAPMAS 2017 national average household size, editable and labelled; Cairo/urban averages differ and it is not a census count. Five district areas are planning groupings, not official boundaries; real OSM and illustrative totals are kept separate.
+- **Al Ahly Club.** Boundary is real OSM; pitches, courts, pool, hall, clubhouse, gates and trees are illustrative placements; no official logo is used.
 - **Yield.** Annual output uses a constant kWh/kWp/year factor (PVGIS when the upstream service responds, otherwise the 1,500 fallback) with a clear-sky monthly share curve, not an hourly bankable simulation. PVGIS live upstream was unavailable (maintenance 502) during the final test window; the success path was verified only against a mocked response.
 - **Electricity estimates.** Electricity use is an editable planning estimate, not a metered bill. Homes use estimated flats (gross floor area ÷ average flat area) × the EEHC-derived residential average per subscriber, not a metered household; the other-use EUI (96 kWh/m²/yr) is a regional placeholder because no Egyptian type-specific benchmark was found for hotels, schools, restaurants, cafes, markets or shops. Hourly load shapes and seasonal multipliers are illustrative assumptions; monthly values sum to the annual estimate. Solar balance assumes no battery and no export payment, and savings are shown only when the user enters a tariff. Night lit-window schedules and lamp placement are illustrative, not a survey of Cairo lighting.
 - **Night lighting.** 938 lamp fixtures (46 mapped + procedural spacing along road/bridge centrelines) render as 4 instanced meshes plus 8 point lights; windows use 6 additive lit-window batches. There is no per-lamp or per-window real light source; pools/halos are additive textures.
@@ -152,6 +176,8 @@ After adding 250 OSM buildings (Phase 10, 86 -> 336 roofs), same-camera before/a
 
 After Phase 11 (336 -> 652 roofs plus night lighting; same capture method), overview draw calls rose 1,572 -> 2,335, triangles 64,234 -> 173,662 and heap 40.2 -> 109.4 MB; `body.ready` changed 3,239 -> 3,382 ms. Measured FPS fell from the ~120 Hz cap to 84.8 overview, 104.1 downtown and 111.1 close high, with low quality still 120.7 FPS at 562 calls; median frame time stayed 8.4 ms or lower. Same-camera captures: `docs/audit/buildings-phase11-day-*.png` / `buildings-phase11-night-*.png` (overview, downtown, new-home, Nile) and `docs/audit/buildings-perf-phase11-{before,after}.json`. Measured FPS remained above 84 on the RTX 3050; weaker GPUs may notice the higher draw calls, triangles and memory, so low quality remains the mitigation. Details in [docs/performance.md](docs/performance.md).
 
+Phase 12 instanced building visuals (bodies, roofs and details as `InstancedMesh`, logical pick/obstacle meshes kept for clicking/roof grids) cut overview draw calls **2,335 -> 937 (−60%)** at the 652-building step (meshes 2,355 -> 957, geometries 1,351 -> 47) before adding content. Final 860-building scene plus ground, club, 180 people and 5 boats: overview 802 calls / 303,884 triangles / **120.4 FPS**; street day 457 calls / 2,283,825 triangles / **120.4 FPS**; close day 689 / 2,292,814 / **120.2 FPS**; night overview 808 / 526,388 / **120.2 FPS**, night street 454 / 2,505,821 / **120.2 FPS**, night close 677 / 2,514,158 / **120.2 FPS**; Low close 162 calls / 153,694 triangles / 120.7 FPS. Headless rAF is capped near 120 Hz, so the ≥90 FPS target is met in overview, street, night and close-up on High on the RTX 3050; this does not prove headroom on weaker GPUs. Raw captures: `docs/audit/buildings-perf-phase12-{before,instanced,ground,club,final}.json`; screenshots `docs/audit/phase12-final-*.png`; details in [docs/performance.md](docs/performance.md).
+
 ## Tests and CI
 
 ```bash
@@ -159,11 +185,11 @@ After Phase 11 (336 -> 652 roofs plus night lighting; same capture method), over
 python -m unittest discover -s tests -p "test_*.py"
 
 # Start the server in another terminal first: python server.py
-# Browser unit tests (all 11 HTML files; needs Playwright + Chromium/Brave)
+# Browser unit tests (all 12 HTML files; needs Playwright + Chromium/Brave)
 node tests/run-html-tests.cjs
 ```
 
-Test files cover investor ranking/comparison/report/electricity (11 checks), electricity model and sources (8), panels (11), solar (7), sun (8), weather (12), visuals/night lighting (8), calendar (3), living city (7), geography/overlap/dense infill (21) and performance/quality (6). The HTML runner accepts `SUNPATH_URL` (default `http://localhost:8000`) and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+Test files cover investor ranking/comparison/report/electricity (11 checks), electricity model and sources (8), panels (11), solar (7), sun (8), weather (12), visuals/night lighting (8), calendar (3), living city (7), geography/overlap/dense infill (21), performance/quality (6) and Phase 12 extra (11): 860 effective buildings with no street/water/park/club/building overlaps, ground extras, club site, local textures, boats, people, occupancy, districts, search and heatmap. The HTML runner accepts `SUNPATH_URL` (default `http://localhost:8000`) and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
 
 GitHub Actions workflow `.github/workflows/ci.yml` runs on push, pull request and manual dispatch: Python 3.12 + Node 20 on `ubuntu-24.04`, installs Playwright 1.52.0 Chromium, runs the Python tests, starts `server.py` with a readiness check and runs `tests/run-html-tests.cjs`.
 

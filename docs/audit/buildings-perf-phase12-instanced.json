@@ -1,0 +1,150 @@
+{
+  "measuredAt": "2026-12-23T04:20:49.546Z",
+  "readyWall": 3572,
+  "pageErrors": [],
+  "overviewHigh": {
+    "label": "overviewHigh",
+    "render": {
+      "calls": 937,
+      "triangles": 173662,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 45,
+      "textures": 7
+    },
+    "materials": 124,
+    "geometries": 47,
+    "meshes": 957,
+    "instanced": 64,
+    "shadowCasters": 749,
+    "facadeVisible": 0,
+    "facadeTotal": 25,
+    "roofs": 652,
+    "pickables": 1467,
+    "heapUsedMB": 95.6,
+    "fps": 120.3,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 3129,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "downtownHigh": {
+    "label": "downtownHigh",
+    "render": {
+      "calls": 800,
+      "triangles": 1133722,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 48,
+      "textures": 7
+    },
+    "materials": 124,
+    "geometries": 47,
+    "meshes": 957,
+    "instanced": 64,
+    "shadowCasters": 749,
+    "facadeVisible": 19,
+    "facadeTotal": 25,
+    "roofs": 652,
+    "pickables": 1467,
+    "heapUsedMB": 96.1,
+    "fps": 120,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 925,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "closeHigh": {
+    "label": "closeHigh",
+    "render": {
+      "calls": 850,
+      "triangles": 1134998,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 48,
+      "textures": 7
+    },
+    "materials": 124,
+    "geometries": 47,
+    "meshes": 957,
+    "instanced": 64,
+    "shadowCasters": 749,
+    "facadeVisible": 19,
+    "facadeTotal": 25,
+    "roofs": 652,
+    "pickables": 1467,
+    "heapUsedMB": 100,
+    "fps": 120.4,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 695,
+    "pixelRatio": 1,
+    "shadowMap": true
+  },
+  "closeLow": {
+    "label": "closeLow",
+    "render": {
+      "calls": 65,
+      "triangles": 137158,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 48,
+      "textures": 7
+    },
+    "materials": 124,
+    "geometries": 47,
+    "meshes": 957,
+    "instanced": 64,
+    "shadowCasters": 749,
+    "facadeVisible": 0,
+    "facadeTotal": 25,
+    "roofs": 652,
+    "pickables": 1467,
+    "heapUsedMB": 107.6,
+    "fps": 120.8,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 695,
+    "pixelRatio": 1,
+    "shadowMap": false
+  },
+  "restored": {
+    "label": "closeHighRestored",
+    "render": {
+      "calls": 829,
+      "triangles": 1133610,
+      "points": 360,
+      "lines": 1811
+    },
+    "memory": {
+      "geometries": 48,
+      "textures": 7
+    },
+    "materials": 124,
+    "geometries": 47,
+    "meshes": 957,
+    "instanced": 64,
+    "shadowCasters": 749,
+    "facadeVisible": 19,
+    "facadeTotal": 25,
+    "roofs": 652,
+    "pickables": 1467,
+    "heapUsedMB": 90.8,
+    "fps": 120.3,
+    "frameMsMedian": 8.3,
+    "frameMsP95": 8.5,
+    "cameraDistance": 695,
+    "pixelRatio": 1,
+    "shadowMap": true
+  }
+}

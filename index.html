@@ -44,6 +44,13 @@
         <label>Camera view <select id="camera-preset" aria-label="Camera view"></select></label>
         <button id="tour-start" class="button-secondary" type="button" title="Start the guided tour">Start tour</button>
       </div>
+      <div class="search-box">
+        <label for="building-search">Find a building</label>
+        <input id="building-search" type="search" placeholder="Name or use, e.g. Egyptian Museum" autocomplete="off" aria-controls="search-results" />
+        <ul id="search-results" class="search-results hidden" aria-label="Building search results"></ul>
+      </div>
+      <label class="toggle-row"><input id="heatmap-toggle" type="checkbox" /> Solar suitability heatmap</label>
+      <p id="heatmap-legend" class="disclaimer hidden">Roof colours: green = high usable rooftop potential, amber = lower potential, grey = unsuitable or too small. Modeled roof area only — confirm on site.</p>
       <label>Local solar time <output id="hour-label"></output><input id="hour" type="range" min="0" max="24" step="0.1" value="12" /></label>
       <label>Simulation date <output id="date-label"></output>
         <span class="date-row">
@@ -67,7 +74,7 @@
           <input id="sound-volume" type="range" min="0" max="100" step="1" value="30" aria-label="Ambience volume" />
         </label>
       </div>
-      <button id="open-portfolio" class="button-secondary wide-button" type="button">Rankings &amp; compare</button>
+      <button id="open-portfolio" class="button-secondary wide-button" type="button">Rankings, districts &amp; compare</button>
       <div class="weather" id="weather-card">
         <span class="weather-icon" id="weather-icon">◌</span>
         <div><strong id="weather-temp">Loading weather…</strong><small id="weather-meta">Open-Meteo · selected date/time</small><button id="retry-weather" class="link-button" type="button" hidden>Retry weather</button></div>
@@ -80,6 +87,7 @@
       <p class="eyebrow">BUILDING SOLAR ASSESSMENT</p><h2 id="building-name">Building</h2><p id="building-area" class="muted"></p>
       <div class="metrics"><div><span>Roof area</span><strong id="roof-area">—</strong></div><div><span>Usable area</span><strong id="usable-area">—</strong></div></div>
       <div class="metrics"><div><span>Potential size</span><strong id="system-size">—</strong></div><div><span>Layout capacity</span><strong id="layout-capacity">—</strong></div></div>
+      <div class="inspector-block" id="occupancy-block"><span>Home occupancy <small class="estimate-tag">estimate</small></span><p id="occupancy-status">Select a home to estimate residents.</p></div>
       <div class="inspector-block"><span>Rooftop suitability</span><p id="roof-status">—</p></div>
       <div class="inspector-block"><span>Panel count &amp; layout</span><p id="layout-status">—</p></div>
       <div class="inspector-block"><span>Neighbor shading</span><p id="shade-status">—</p></div>
@@ -112,6 +120,7 @@
           <summary>Edit electricity assumptions &amp; sources</summary>
           <div class="finance-inputs elec-inputs">
             <label>Residential use (kWh/flat/yr)<input id="assump-householdKwhPerYear" type="number" min="1" step="0.1" /></label>
+            <label>People / apartment (est.)<input id="assump-householdSize" type="number" min="1" max="20" step="0.1" /></label>
             <label>Avg flat area (m²)<input id="assump-flatAreaM2" type="number" min="1" step="1" /></label>
             <label>Floor height (m)<input id="assump-floorHeightM" type="number" min="1" step="0.1" /></label>
             <label>Office (kWh/m²/yr)<input id="assump-officeEui" type="number" min="1" step="1" /></label>
@@ -151,6 +160,11 @@
         <span>Rooftop suitability ranking</span>
         <ol id="ranking-list" class="ranking-list"></ol>
         <p id="ranking-summary" class="disclaimer"></p>
+      </div>
+      <div class="inspector-block" id="districts-block">
+        <span>Districts: residents, consumption &amp; rooftop solar potential</span>
+        <div class="compare-wrap"><table id="district-table" class="compare-table district-table"></table></div>
+        <p id="district-note" class="disclaimer"></p>
       </div>
       <div class="inspector-block">
         <span>Building comparison <small id="compare-count" class="compare-count">0 / 3</small></span>

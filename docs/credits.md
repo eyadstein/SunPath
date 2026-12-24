@@ -11,6 +11,17 @@ SunPath uses only the following third-party code, data and fonts. The project ha
 
 The CDN copies are not vendored in this repository. A cold page load therefore needs network access to jsDelivr; see the limitations in `README.md` and the offline/PWA idea in `docs/future-features.md`.
 
+## Ground textures (Phase 12)
+
+Eight local JPEG files in `textures/` are resized (1024² colour, 512² normal) copies of CC0 assets from [ambientCG](https://ambientcg.com/), downloaded as their 1K-JPG variants. CC0 1.0 requires no attribution; they are credited here for provenance. No other third-party images are loaded.
+
+| Local files | ambientCG asset | Licence | Scene use |
+| --- | --- | --- | --- |
+| `textures/asphalt-color.jpg`, `asphalt-normal.jpg` | Asphalt033 | CC0 1.0 | Asphalt road ribbons. |
+| `textures/paving-color.jpg`, `paving-normal.jpg` | PavingStones152 | CC0 1.0 | Sidewalks and plazas. |
+| `textures/grass-color.jpg`, `grass-normal.jpg` | Grass004 | CC0 1.0 | Parks, lawns, club pitch/training ground and grass infill. |
+| `textures/concrete-color.jpg`, `concrete-normal.jpg` | Concrete034 | CC0 1.0 | Ground base, bridges, parking, curbs. |
+
 ## Fonts
 
 `css/style.css` imports three fonts from Google Fonts (`fonts.googleapis.com`):
@@ -27,7 +38,7 @@ Fallback families (`Arial`, `serif`, `monospace`) apply if the font CDN is block
 
 | Source | Licence / terms | Use |
 | --- | --- | --- |
-| [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | Open Database License (ODbL) 1.0 | Central-Cairo geometry in `js/cairo-data.js`: Nile branches and shoreline, roads and bridges, 645 OSM building footprints (oriented-box approximations), parks, landmarks. Attribution appears in the footer, in the inspector and in exported reports. 7 illustrative additions, 892 procedural street-lamp fixtures, and all procedural trees, lamp glow, traffic, people, birds and sound are team-authored simulation, not OSM data. |
+| [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | Open Database License (ODbL) 1.0 | Central-Cairo geometry in `js/cairo-data.js`: Nile branches and shoreline, roads and bridges, 645 OSM building footprints (oriented-box approximations), parks, landmarks, plus the Al Ahly Club Gezira boundary (OSM way 28829888, `js/extra-data.js`). Attribution appears in the footer, in the inspector and in exported reports. Two overlapping OSM ways (`767933362`, `767933382`) are excluded from the effective building set; 7 original illustrative service buildings, 210 generated illustrative buildings, all ground open-space extras, the club's internal features, 892 procedural street-lamp fixtures, and all procedural trees, water-normal/stucco textures, lamp glow, traffic, people, 5 Nile boats, birds and sound are team-authored simulation, not OSM data. |
 | [Open-Meteo](https://open-meteo.com/) | Data CC BY 4.0; free API for non-commercial use (see [terms](https://open-meteo.com/en/terms)) | Live, forecast and historical weather through the `/api/weather` proxy in `server.py`. Attribution link appears in the controls panel and in exported reports. Check the terms before any commercial deployment. |
 | PVGIS v5.3 (European Commission Joint Research Centre) | European Commission JRC PVGIS service | Annual and monthly PV yield via the `/api/pvgis` proxy in `server.py`. The source is labelled in the UI and reports when available; the labeled 1,500 kWh/kWp/year fallback is not PVGIS data. |
 
@@ -45,8 +56,9 @@ Fallback families (`Arial`, `serif`, `monospace`) apply if the font CDN is block
 
 ## Project-generated assets
 
-- **Procedural visuals:** all PBR textures (ground, lawn, concrete bump, water normal map), street-lamp glow texture, facade window/balcony geometry and additive lit-window overlays, building accents (awnings, signs, canopy, cross, flag), mosque/minaret/roof details, palm/tree geometry, stars, moon-phase texture, clouds, rain, dust, vehicles, people and birds are generated in code at runtime. No external images, 3D models or audio files are loaded.
+- **Procedural visuals:** the water normal map, stucco/concrete bump maps, street-lamp glow texture, boat wake texture, facade window/balcony geometry and additive lit-window overlays, building accents (awnings, signs, canopy, cross, flag, residential details), mosque/minaret/roof details, Al Ahly internal features (pitches lines, goals, courts, pool, hall, clubhouse, gates, trees), palm/tree geometry, stars, moon-phase texture, clouds, rain, dust, vehicles, people, Nile boats and birds are generated in code at runtime. The only external images are the eight ambientCG ground textures listed above; no external 3D models or audio files are loaded.
+- **Illustrative data:** `js/extra-data.js` is generated deterministically by `scripts/generate_extra.py` (Phase 12, standard-library Python). It holds the OSM club boundary, two excluded OSM way ids, 210 illustrative buildings, ground extras, district definitions and boat routes. All generated buildings, internal club features, ground extras and boat routes are planning/visual estimates labelled as illustrative, not survey data.
 - **Sound:** the optional ambience soundscape is synthesised in the browser with the Web Audio API; it contains no samples or recordings.
 - **Legacy texture:** `textures/sand.png` is a self-generated placeholder committed by the team in Phase 1 (`77310f8`); it is not loaded by the current scene.
 - **Screenshots and documents:** `screenshots/`, `docs/audit/*.png`, `docs/project-description.tex`/`.pdf` and the Markdown documentation were produced by the team from this project.
-- **Performance captures:** `docs/audit/phase8-perf-before.json`, `phase8-perf-after.json`, `buildings-perf-before.json`, `buildings-perf-after.json`, `buildings-perf-phase11-before.json` and `buildings-perf-phase11-after.json` are raw measurements taken by the team on the local build, with matching before/after screenshots under `docs/audit/`.
+- **Performance captures:** `docs/audit/phase8-perf-before.json`, `phase8-perf-after.json`, `buildings-perf-before.json`, `buildings-perf-after.json`, `buildings-perf-phase11-before.json`, `buildings-perf-phase11-after.json` and the Phase 12 captures (`buildings-perf-phase12-{before,instanced,ground,club,final}.json`) are raw measurements taken by the team on the local build, with matching before/after and `phase12-*.png` screenshots under `docs/audit/`.
