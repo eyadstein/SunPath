@@ -1,10 +1,10 @@
 // ui.js – Task 6 (Omar): sliders, play/pause and the power/energy readout.
 
 export const DAY_START = 5;          // first hour shown on the hour slider
-export const DAY_END = 19;           // last hour; time wraps back to DAY_START
+export const DAY_END = 22;           // last hour; time wraps back to DAY_START
 export const HOURS_PER_SECOND = 0.5; // simulation speed: 1 simulated hour every 2 real seconds
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
   'August', 'September', 'October', 'November', 'December'];
 
 /** 14.5 -> "14:30" */
@@ -59,6 +59,9 @@ export function initUI() {
   // While dragging, the slider wins over the running clock
   hourInput.addEventListener('pointerdown', () => { dragging = true; });
   addEventListener('pointerup', () => { dragging = false; });
+
+  // After a mouse drag the slider lets go of the keyboard, so the arrow keys turn the view again
+  for (const input of [hourInput, monthInput]) input.addEventListener('pointerup', () => input.blur());
 
   // Changing the month moves the sun but keeps today's energy
   monthInput.addEventListener('input', () => {

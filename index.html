@@ -19,12 +19,54 @@
   <!-- HUD and controls (owned by js/ui.js, Task 6) -->
   <div id="hud">
     <h1>SunPath</h1>
-    <label>Hour <span id="hour-label"></span> <input id="hour" type="range" min="5" max="19" step="0.1" value="12" /></label>
+    <label>Hour <span id="hour-label"></span> <input id="hour" type="range" min="5" max="22" step="0.1" value="12" /></label>
     <label>Month <span id="month-label"></span> <input id="month" type="range" min="1" max="12" step="1" value="6" /></label>
     <button id="play">Pause</button>
+    <p class="hint">Point at a building or a lamppost to see how much sun it gets. Click it to see its energy, then click its roof squares to add or remove solar panels. Arrow keys look around.</p>
+    <p class="scale"><span>Little sun</span><i></i><span>Full sun</span></p>
+    <p class="legend">Panels: <span class="sunny">Sunny</span> <span class="cloudy">Cloud</span> <span class="shaded">Shade</span></p>
     <p>Power: <span id="power">0.00</span> kW</p>
     <p>Energy today: <span id="energy">0.00</span> kWh</p>
   </div>
+  <!-- Side panel of the selected building (filled and animated by js/infopanel.js) -->
+  <aside id="info" aria-label="Selected building" inert>
+    <header>
+      <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><path id="info-icon" /></svg>
+      <div><h2 id="info-title"></h2><p id="info-about"></p></div>
+      <button id="info-close" aria-label="Close">×</button>
+    </header>
+
+    <section class="sun">
+      <!-- The sun's way from sunrise to sunset; one piece per hour, bright = the roof is in the sun -->
+      <svg viewBox="0 0 280 142" role="img" aria-labelledby="info-sunlight info-word">
+        <g id="info-arc"></g>
+        <g id="info-sun"><circle class="halo" r="15" /><circle class="core" r="7.5" /></g>
+      </svg>
+      <div class="score"><strong id="info-sunlight"></strong><span id="info-word"></span></div>
+      <div class="times"><span id="info-rise"></span><span class="key"><i class="lit"></i>in the sun <i></i>in the shade</span><span id="info-set"></span></div>
+    </section>
+
+    <section>
+      <h3 id="info-month"></h3>
+      <div class="pair">
+        <div><b id="info-need"></b><span>it needs</span></div>
+        <div><b id="info-made"></b><span>your panels make</span></div>
+      </div>
+      <div class="battery" id="info-battery"><i></i><em id="info-covered"></em></div>
+      <p id="info-advice"></p>
+    </section>
+
+    <section>
+      <div class="kind">
+        <svg id="info-kind" viewBox="0 0 64 44" aria-hidden="true"></svg>
+        <div><h3 id="info-type"></h3><p id="info-size"></p></div>
+        <div class="each"><b id="info-average"></b><span>average each</span></div>
+      </div>
+      <div class="tiles" id="info-tiles"></div>
+      <div class="live"><span><i id="info-pulse"></i><b id="info-now"></b> right now</span><span id="info-count"></span></div>
+    </section>
+    <p class="tip" id="info-tip"></p>
+  </aside>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

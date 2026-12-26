@@ -1,235 +1,158 @@
 // panels.js – Task 5 (Wessam): placing solar panels and checking shade with raycasting.
-// Written in the style of the CSCI452 labs: Lab 2/4 (click raycasting), Lab 1 (lines),
-// Lab 5 (Phong material), Lab 7 (CONFIG object, Box3 collision, THREE.Group).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CELL_WIDTH, CELL_DEPTH } from './buildings.js';
+import { CLOUD_LIGHT, PANEL_TILT, panelNormal, panelType } from './energy.js';
 
-export const PANEL_PEAK_KW = 0.4; // one panel's output in full, perpendicular sun
+const MAX_PANELS = 200;
+const CHECKS_PER_FRAME = 12;      // shade rays per frame: panels take turns, so many panels stay cheap
 
-// ============================================================================
-// 1. CONFIGURATION
-// ============================================================================
-const CONFIG = {
-  SUNLIT_COLOR: 0x2a9d8f,
-  SHADED_COLOR: 0xe63946,
-  GRID_COLOR: 0xffffff,
-  TILT: (30 * Math.PI) / 180, // panel tilt toward +Z (south), in radians
-  DRAG_LIMIT: 5,     // pixels: a click that moved more than this was a camera drag
-  ROOF_LIFT: 0.35,   // keeps the tilted panel's low edge above the roof
-  RAY_OFFSET: 0.2,   // start shade rays just off the panel so they don't start inside anything
-  SLOT_W: 2.8,       // slot size along x: 2.8 x 1.75 splits a 14 x 14 roof into 5 x 8 slots
-  SLOT_D: 1.75,      // slot size along z
-  SLOT_INSET: 0.12,  // gap between the drawn slot outlines
+const GLOW = {                    // what a panel's colour says
+  sunny: new THREE.Color(0x2a9d8f),
+  cloudy: new THREE.Color(0xffc21a),
+  shaded: new THREE.Color(0xe63946),
+  night: new THREE.Color(0x000000),
 };
 
+/** Metal legs that carry a panel. Made upright, then tilted back, because they hang on the tilted panel. */
+function standGeometry({ width, depth, lift }) {
+  const leg = (x, z) => {
+    const top = -z * Math.tan(PANEL_TILT);       // the panel is higher at the back
+    return new THREE.BoxGeometry(0.07, lift + top, 0.07).translate(x, (top - lift) / 2, z);
+  };
+  const legs = width > 2                          // a big panel has four legs, a small one a single post
+    ? [-1, 1].flatMap((side) => [leg(side * width * 0.4, -depth * 0.36), leg(side * width * 0.4, depth * 0.36)])
+    : [leg(0, 0)];
+  return mergeGeometries(legs).rotateX(-PANEL_TILT);
+}
+
 /**
- * Click a roof -> place a panel in the grid slot you hit. Each frame, cast a ray from every
- * panel toward the sun: hit an obstacle = shaded (red), no hit = sunlit (green).
- * The slot grid is drawn only on the roof under the mouse.
- * @param {{ roofs: THREE.Mesh[], obstacles: THREE.Object3D[] }} city  from createCity()
- * @returns {{ update(sunDir:THREE.Vector3):void, getTotalPowerKW():number }}
+ * Holds the solar panels: one per roof grid cell or lamppost. inspect.js calls toggle() on a click.
+ * Rays go from the panels toward the sun: a building in the way = shaded
+ * (red, no power), a cloud in the way = yellow (a quarter of the power), nothing = sunlit (green).
+ * @param {{ roofs: THREE.Mesh[], obstacles: THREE.Object3D[], lamps: object }} city  from createCity()
+ * @param {{ mesh: THREE.InstancedMesh }} clouds  from createClouds()
+ * @param {object} energy  from createEnergy()
+ * @returns {{ pick, toggle, list, version, update(sunDir:THREE.Vector3):void, getTotalPowerKW():number }}
  */
-export function initPanels(scene, camera, renderer, city) {
-  const panels = []; // { mesh, normal, power, roof }
-  const panelGeometry = new THREE.BoxGeometry(2, 0.1, 1); // shared by every panel
+export function initPanels(scene, camera, renderer, city, clouds, energy) {
+  const panels = [];                       // { mesh, normal, power, state, spot }
+  let version = 0;                         // changes when a panel is added or removed
   const raycaster = new THREE.Raycaster();
-  const mouse = new THREE.Vector2();
-  const canvas = renderer.domElement;
+  const pointer = new THREE.Vector2();
+  const clickTargets = [...city.roofs, ...city.obstacles, city.lamps.hitZone];
+  let nextCheck = 0;                       // panel whose turn it is in update()
 
-  // Every panel has the same tilt, so they all face the same way:
-  // rotating the up vector (0, 1, 0) by TILT around x gives (0, cos, sin).
-  const panelNormal = new THREE.Vector3(0, Math.cos(CONFIG.TILT), Math.sin(CONFIG.TILT));
-
-  // ==========================================================================
-  // 2. ROOF GRIDS (one THREE.Group of slot outlines per roof)
-  // ==========================================================================
-  const grids = city.roofs.map((roof) => createGrid(roof));
-  let shownGrid = null; // grid currently visible (roof under the mouse)
-
-  function createGrid(roof) {
-    const size = roof.geometry.parameters;
-    const top = roof.position.y + size.height / 2;
-    const cols = Math.floor(size.width / CONFIG.SLOT_W);
-    const rows = Math.floor(size.depth / CONFIG.SLOT_D);
-    const x0 = roof.position.x - (cols * CONFIG.SLOT_W) / 2; // grid is centred on the roof
-    const z0 = roof.position.z - (rows * CONFIG.SLOT_D) / 2;
-
-    // Obstacles standing on this roof (water tanks) block the slots they cover (Box3, Lab 7)
-    const blockers = [];
-    for (const obstacle of city.obstacles) {
-      const box = new THREE.Box3().setFromObject(obstacle);
-      if (box.max.y > top && box.min.y < top + 1) blockers.push(box);
-    }
-
-    const lines = new THREE.Group();
-    const lineMaterial = new THREE.LineBasicMaterial({ color: CONFIG.GRID_COLOR });
-    const y = top + 0.02; // just above the roof so the lines don't z-fight
-    const slots = [];
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const ax = x0 + c * CONFIG.SLOT_W + CONFIG.SLOT_INSET;
-        const bx = x0 + (c + 1) * CONFIG.SLOT_W - CONFIG.SLOT_INSET;
-        const az = z0 + r * CONFIG.SLOT_D + CONFIG.SLOT_INSET;
-        const bz = z0 + (r + 1) * CONFIG.SLOT_D - CONFIG.SLOT_INSET;
-
-        const cell = new THREE.Box3(new THREE.Vector3(ax, top, az), new THREE.Vector3(bx, top + 1, bz));
-        let blocked = false;
-        for (const box of blockers) {
-          if (box.intersectsBox(cell)) blocked = true;
-        }
-        slots.push({ x: (ax + bx) / 2, z: (az + bz) / 2, blocked: blocked, panel: null });
-
-        // Outline of a free slot: a closed line through its 4 corners (Lab 1)
-        if (!blocked) {
-          const points = [];
-          points.push(new THREE.Vector3(ax, y, az));
-          points.push(new THREE.Vector3(bx, y, az));
-          points.push(new THREE.Vector3(bx, y, bz));
-          points.push(new THREE.Vector3(ax, y, bz));
-          points.push(new THREE.Vector3(ax, y, az));
-          lines.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), lineMaterial));
-        }
+  // Shared by all panels of one type
+  const shapes = new Map(); // type -> { panel, stand }
+  function shapeOf(type) {
+    if (!shapes.has(type)) {
+      const panel = new THREE.BoxGeometry(type.width, 0.08, type.depth);
+      if (type.width < 2) {                       // a small panel shows 4 x 2 solar cells instead of 8 x 4
+        const { uv } = panel.attributes;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2, uv.getY(i) / 2);
       }
+      shapes.set(type, { panel, stand: standGeometry(type) });
     }
+    return shapes.get(type);
+  }
+  const metal = new THREE.MeshLambertMaterial({ color: 0x9aa3ad });
+  const texture = new THREE.TextureLoader().load('textures/panel.png');
+  texture.colorSpace = THREE.SRGBColorSpace;
 
-    lines.visible = false;
-    scene.add(lines);
-    return { roof: roof, top: top, cols: cols, rows: rows, x0: x0, z0: z0, slots: slots, lines: lines };
+  // Raycasting #1: mouse -> camera ray -> first object hit -> whose it is, and which panel spot is there
+  function pick(clientX, clientY) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+
+    const hit = raycaster.intersectObjects([...clickTargets, ...panels.map((p) => p.mesh)], false)[0];
+    if (!hit) return null;
+    const { owner, owners } = hit.object.userData; // owners: one per copy of an InstancedMesh (dishes)
+    const spot = spotOf(hit);
+    const found = spot?.owner ?? owner ?? owners?.[hit.instanceId];
+    return found ? { owner: found, spot } : null;
   }
 
-  function findGrid(roof) {
-    for (const grid of grids) {
-      if (grid.roof === roof) return grid;
-    }
-    return null;
+  /** Puts a panel on an empty spot, takes it away from a taken one. */
+  function toggle(spot) {
+    const taken = panels.findIndex((p) => p.spot === spot);
+    if (taken >= 0) removePanel(taken);
+    else if (panels.length < MAX_PANELS) placePanel(spot);
+    version++;
   }
 
-  function findSlot(grid, point) {
-    const c = Math.floor((point.x - grid.x0) / CONFIG.SLOT_W);
-    const r = Math.floor((point.z - grid.z0) / CONFIG.SLOT_D);
-    if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) return null; // roof edge outside the grid
-    return grid.slots[r * grid.cols + c];
+  // Where a clicked panel stands, or where a new one would go
+  function spotOf({ object, point, face, instanceId }) {
+    if (object === city.lamps.hitZone) return city.lamps.tops[instanceId]; // which lamppost of the InstancedMesh
+    if (object.userData.grid && face.normal.y > 0.5) return cellAt(object, point);
+    return panels.find((p) => p.mesh === object)?.spot;
   }
 
-  function showGrid(grid) {
-    if (shownGrid) shownGrid.lines.visible = false;
-    if (grid) grid.lines.visible = true;
-    shownGrid = grid;
+  function removePanel(index) {
+    const [{ mesh }] = panels.splice(index, 1);
+    scene.remove(mesh);
+    mesh.material.dispose();               // each panel has its own material: free it on the GPU
   }
 
-  // ==========================================================================
-  // 3. MOUSE RAYCASTING (Lab 2 / Lab 4)
-  // ==========================================================================
-  // Returns the first roof / panel / obstacle under the mouse, or null.
-  // Obstacles are included so a building in front of a roof blocks the click.
-  function pick(event) {
-    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
-
-    raycaster.setFromCamera(mouse, camera);
-    const targets = city.roofs.concat(city.obstacles);
-    for (const panel of panels) targets.push(panel.mesh);
-
-    const intersects = raycaster.intersectObjects(targets, true); // true: look inside tree groups
-    if (intersects.length > 0) return intersects[0];
-    return null;
-  }
-
-  // Hover: show the grid of the roof under the mouse (a panel keeps its roof's grid)
-  canvas.addEventListener('pointermove', (event) => {
-    if (event.buttons > 0) return; // skip while dragging the camera
-    const hit = pick(event);
-    let grid = null;
-    if (hit) {
-      grid = findGrid(hit.object);
-      for (const panel of panels) {
-        if (panel.mesh === hit.object) grid = findGrid(panel.roof);
-      }
-    }
-    if (grid !== shownGrid) showGrid(grid);
-  });
-  canvas.addEventListener('pointerleave', () => showGrid(null));
-
-  // Click: place a panel. OrbitControls drags also end in a click, so remember where
-  // the button went down and ignore clicks that moved more than DRAG_LIMIT pixels.
-  let downX = 0;
-  let downY = 0;
-  canvas.addEventListener('pointerdown', (event) => {
-    downX = event.clientX;
-    downY = event.clientY;
-  });
-
-  canvas.addEventListener('click', (event) => {
-    if (Math.abs(event.clientX - downX) > CONFIG.DRAG_LIMIT ||
-        Math.abs(event.clientY - downY) > CONFIG.DRAG_LIMIT) return;
-
-    const hit = pick(event);
-    if (!hit) return;
-    const grid = findGrid(hit.object); // only a roof hit places a panel
-    if (!grid) return;
-
-    showGrid(grid); // touch screens have no hover, so show the grid on tap
-    const slot = findSlot(grid, hit.point);
-    if (slot && !slot.blocked && !slot.panel) addPanel(grid, slot);
-  });
-
-  // ==========================================================================
-  // 4. PANELS (Phong material with shininess, Lab 5)
-  // ==========================================================================
-  function addPanel(grid, slot) {
-    const material = new THREE.MeshPhongMaterial({
-      color: CONFIG.SHADED_COLOR,
-      shininess: 80,
-      emissive: CONFIG.SHADED_COLOR, // glow keeps the red/green status visible at night
-      emissiveIntensity: 0.6,
-    });
-    const mesh = new THREE.Mesh(panelGeometry, material);
-    mesh.position.set(slot.x, grid.top + CONFIG.ROOF_LIFT, slot.z);
-    mesh.rotation.x = CONFIG.TILT;
+  function placePanel(spot) {
+    const type = panelType(spot.owner);
+    const shape = shapeOf(type);
+    const mesh = new THREE.Mesh(shape.panel, new THREE.MeshPhongMaterial({
+      map: texture, shininess: 90, specular: 0x666666, emissive: GLOW.sunny, emissiveIntensity: 0.45,
+    }));
+    // Turn with the building (YXZ: turn first, then tilt), so its front looks as far south as the walls allow
+    mesh.rotation.set(PANEL_TILT, spot.angle, 0, 'YXZ');
+    mesh.position.set(spot.x, spot.y + type.lift, spot.z);
     mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.add(new THREE.Mesh(shape.stand, metal));
     scene.add(mesh);
-    mesh.updateMatrixWorld(); // so a click right away (before the next render) already hits this panel
 
-    slot.panel = { mesh: mesh, normal: panelNormal, power: 0, roof: grid.roof };
-    panels.push(slot.panel);
+    panels.push({ mesh, normal: panelNormal(spot.angle), power: 0, state: 'night', spot });
   }
 
-  // ==========================================================================
-  // 5. SHADE CHECK, every frame (ray from each panel toward the sun)
-  // ==========================================================================
-  const shadeRaycaster = new THREE.Raycaster();
-  const origin = new THREE.Vector3();
+  // The grid cell of a roof that contains a point (the edge strip belongs to the nearest cell)
+  function cellAt(roof, point) {
+    const local = roof.worldToLocal(point.clone()); // the grid is turned like its building
+    const { columns, rows, cells } = roof.userData.grid;
+    const index = (distance, size, count) =>
+      THREE.MathUtils.clamp(Math.floor(distance / size + count / 2), 0, count - 1);
+    const column = index(local.x, CELL_WIDTH, columns);
+    const row = index(local.z, CELL_DEPTH, rows);
+    return cells[row * columns + column];
+  }
 
   return {
-    update(sunDir) {
-      for (const panel of panels) {
-        const facing = panel.normal.dot(sunDir); // > 0 when the sun is in front of the panel
-        // Lit only if the sun is above the horizon, in front of the panel, and nothing blocks it
-        let lit = sunDir.y > 0 && facing > 0;
-        if (lit) {
-          origin.copy(panel.mesh.position).addScaledVector(sunDir, CONFIG.RAY_OFFSET);
-          shadeRaycaster.set(origin, sunDir); // sunDir is a unit vector toward the sun
-          const intersects = shadeRaycaster.intersectObjects(city.obstacles, true);
-          lit = intersects.length === 0;
-        }
+    pick, toggle, list: panels,
+    version: () => version,
 
-        if (lit) {
-          panel.power = PANEL_PEAK_KW * facing;
-          panel.mesh.material.color.setHex(CONFIG.SUNLIT_COLOR);
-          panel.mesh.material.emissive.setHex(CONFIG.SUNLIT_COLOR);
-        } else {
-          panel.power = 0;
-          panel.mesh.material.color.setHex(CONFIG.SHADED_COLOR);
-          panel.mesh.material.emissive.setHex(CONFIG.SHADED_COLOR);
+    // Raycasting #2: from each panel toward the sun, first the buildings, then the clouds
+    update(sunDir) {
+      const sunUp = sunDir.y > 0;
+      raycaster.far = Infinity;
+      for (let n = Math.min(CHECKS_PER_FRAME, panels.length); n > 0; n--) {
+        const p = panels[nextCheck % panels.length];
+        nextCheck = (nextCheck + 1) % panels.length;
+        if (!sunUp) {
+          p.power = 0;
+          p.state = 'night';
+          p.mesh.material.emissive.copy(GLOW.night);
+          continue;
         }
+        const shaded = energy.isShaded(p.spot, sunDir);
+        raycaster.set(p.mesh.position, sunDir);
+        const cloudy = !shaded && raycaster.intersectObject(clouds.mesh).length > 0;
+
+        // A panel makes the most when it faces the sun straight on: cos(angle) = normal · sun direction
+        p.state = shaded ? 'shaded' : cloudy ? 'cloudy' : 'sunny';
+        const light = { shaded: 0, cloudy: CLOUD_LIGHT, sunny: 1 }[p.state];
+        p.power = panelType(p.spot.owner).kw * Math.max(0, p.normal.dot(sunDir)) * light;
+        p.mesh.material.emissive.copy(GLOW[p.state]);
       }
     },
-
     getTotalPowerKW() {
-      let total = 0;
-      for (const panel of panels) total += panel.power;
-      return total;
+      return panels.reduce((sum, p) => sum + p.power, 0);
     },
   };
 }
