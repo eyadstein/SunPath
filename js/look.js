@@ -14,8 +14,8 @@ export function createLook(camera, controls) {
   const held = new Set();
   const released = new Set(); // let go since the last frame; kept so that a quick tap still turns once
   addEventListener('keydown', (e) => {
-    // On a slider the arrows move the slider; Alt/Ctrl + arrow are browser shortcuts
-    if (!ARROWS.includes(e.key) || e.target.tagName === 'INPUT' || e.altKey || e.ctrlKey || e.metaKey) return;
+    // On a slider or a list the arrows change its value; Alt/Ctrl + arrow are browser shortcuts
+    if (!ARROWS.includes(e.key) || ['INPUT', 'SELECT'].includes(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
     held.add(e.key);
     released.delete(e.key);
     e.preventDefault();

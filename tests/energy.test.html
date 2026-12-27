@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>energy and panels check</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Open http://localhost:8000/tests/energy.test.html while server.py runs -->
+  <pre id="out">running...</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { createEnergy, panelNormal } from '../js/energy.js';
+    import { MAX_PANELS, initPanels } from '../js/panels.js';
+
+    const building = (count) => {
+      const owner = { type: 'apartments' };
+      owner.spots = Array.from({ length: count }, (_, i) => ({ x: i * 3, y: 10, z: 0, angle: 0, owner }));
+      return owner;
+    };
+    const energy = createEnergy([]);
+    const city = { roofs: [], obstacles: [], lamps: { hitZone: new THREE.Object3D() } };
+    const panels = initPanels(new THREE.Scene(), null, null, city, { mesh: new THREE.Object3D() }, energy);
+    const small = building(10), big = building(MAX_PANELS);
+    const of = (owner) => panels.list.filter((p) => p.spot.owner === owner).length;
+    const checks = [];
+    const check = (name, ok) => checks.push([name, ok]);
+
+    for (const month of [6, 12]) {
+      const sum = energy.panelHours(small.spots[0], month).reduce((total, { kw }) => total + kw, 0);
+      check(`Month ${month}: the hours add up to the day`, Math.abs(sum - energy.panelDay(small.spots[0], month)) < 1e-9 && sum > 0);
+    }
+    // kWh per kW in each month in Cairo, from the Global Solar Atlas
+    const atlas = [121.9, 124.3, 156.6, 159.2, 169.7, 168.9, 174.3, 174.0, 162.1, 149.0, 125.6, 120.2];
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const errors = atlas.map((real, i) => Math.abs((days[i] * energy.panelDay(small.spots[0], i + 1)) / 0.67 / real - 1));
+    check(`Every month is within 1% of the Global Solar Atlas (worst: ${(Math.max(...errors) * 100).toFixed(1)}%)`, Math.max(...errors) < 0.01);
+
+    const sunlight = energy.sunlight(small), perPanel = energy.year(small);
+    const year = energy.panelYear(small.spots[0]);
+    check('A roof without shade facing south gets 100% of the year', Math.abs(sunlight - 1) < 1e-9);
+    check('The 12 months of a roof match those of its panels', perPanel.every((kWh, i) => Math.abs(kWh - year[i]) < 1e-9));
+
+    // The angle, compared with the Global Solar Atlas for Cairo: best 26°, light of a year 2105 flat and 2305 kWh/m² at best
+    const total = (owner, tilt) => energy.year(Object.assign(owner, { tilt })).reduce((a, b) => a + b, 0);
+    const best = energy.bestTilt(small), flat = total(small, 0) / best.kWh;
+    check(`Best angle is within 3° of the Atlas (26°): ${best.tilt}°`, Math.abs(best.tilt - 26) <= 3);
+    check(`A flat panel gets ${(flat * 100).toFixed(1)}% of the best, within 2 of the Atlas (91.3%)`, Math.abs(flat - 2105 / 2305) < 0.02);
+    check('The best angle makes at least as much as every other angle', [0, 15, 30, 45, 60].every((tilt) => total(small, tilt) <= best.kWh + 1e-9));
+    small.tilt = undefined;
+    const turned = building(1);
+    turned.spots[0].angle = Math.PI / 4;
+    check('A building turned away from the south needs flatter panels', energy.bestTilt(turned).tilt < best.tilt);
+
+    // A wall south of the panel, and one that is too low to matter
+    const wall = (height) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(40, height, 1));
+      mesh.position.set(0, height / 2, 8);
+      mesh.updateMatrixWorld();
+      return createEnergy([mesh]);
+    };
+    const south = new THREE.Vector3(0, 0.5, 1).normalize(), north = new THREE.Vector3(0, 0.5, -1).normalize();
+    check('A high wall shades the panel only from its own side',
+      wall(30).isShaded(small.spots[0], south) && !wall(30).isShaded(small.spots[0], north));
+    check('A wall lower than the roof never shades it', !wall(9).isShaded(small.spots[0], south));
+
+    // Shade: the light from the sky is left, unless the sky is closed too
+    const behindWall = building(1).spots[0], inBox = building(1).spots[0];
+    const walled = wall(30), overhead = new THREE.Vector3(0, 1, 0);
+    const open = energy.panelDay(small.spots[0], 12), shadedDay = walled.panelDay(behindWall, 12);
+    check('A panel behind a high wall makes less in December, but not nothing', shadedDay > 0.02 * open && shadedDay < 0.7 * open);
+    const shadedNow = walled.liveLight(behindWall, south, true);
+    check('Live light in the shade is only a part of the sky light', shadedNow > 0 && shadedNow < 0.14 * south.y);
+    const box = createEnergy([new THREE.Mesh(new THREE.BoxGeometry(60, 60, 60), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))]);
+    check('A panel in a closed box makes nothing', box.panelDay(inBox, 6) === 0 && box.liveLight(inBox, overhead, true) === 0);
+
+    // Live power: only the angle of the sun counts, never the month
+    panels.toggle(small.spots[0]);
+    panels.update(panelNormal(0));
+    check('Live power in full, direct sun is 0.67 kW x 0.76', Math.abs(panels.getTotalPowerKW() - 0.67 * 0.76) < 1e-9);
+    panels.toggle(small.spots[0]);
+    panels.toggle(small.spots[3]);
+    panels.fill(small);
+    check('Fill roof takes every spot once', of(small) === 10 && new Set(panels.list.map((p) => p.spot)).size === 10);
+    panels.fill(big);
+    check('Fill roof stops at the limit of the city', panels.list.length === MAX_PANELS);
+    panels.clear(small);
+    check('Remove all only empties that building', of(small) === 0 && of(big) === MAX_PANELS - 10);
+
+    const failed = checks.filter(([, ok]) => !ok).length;
+    document.getElementById('out').textContent =
+      checks.map(([name, ok]) => `${ok ? 'PASS' : 'FAIL'}  ${name}`).join('\n') + `\n\n${failed ? `${failed} FAILED` : 'ALL PASS'}`;
+  </script>
+</body>
+</html>

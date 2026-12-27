@@ -11,19 +11,20 @@ import { createGlowTexture } from './textures.js';
 const CURB_LANE = 1.5;                   // lane centres, measured from the curb
 const INNER_LANE = 4.3;
 const ROAD_Y = 0.06;
+export const STEP = 0.7;                 // metres a walker moves with one step
 const METRES_PER_CAR = 120;              // smaller = more traffic
 
 const CAR_COLORS = [0xe9ecef, 0x8d99ae, 0xb23a48, 0x355070, 0x2b2d42, 0xd9ae61];
 const HEADLIGHT_ON = new THREE.Color(0xfff3cf);
 const TAILLIGHT_ON = new THREE.Color(0xff2a2a);
 
-/** Closed route `lane` metres outside a block, with rounded corners, clockwise seen from above. */
-function loopAround(land, lane) {
-  const corners = grow(land, lane).map(({ x, z }) => new THREE.Vector3(x, ROAD_Y, z));
+/** Closed route along an outline at height y, clockwise seen from above. Turns start `turn` metres before a corner. */
+export function loopAround(outline, y, turn) {
+  const corners = outline.map(({ x, z }) => new THREE.Vector3(x, y, z));
 
   // From `corner`, the point where the turn begins or ends on the way to `other`
   const towards = (corner, other) =>
-    corner.clone().lerp(other, Math.min(0.45, (2 + lane) / corner.distanceTo(other)));
+    corner.clone().lerp(other, Math.min(0.45, turn / corner.distanceTo(other)));
 
   const path = new THREE.CurvePath();
   corners.forEach((corner, i) => {
@@ -34,6 +35,25 @@ function loopAround(land, lane) {
     path.add(new THREE.QuadraticBezierCurve3(turnStart, next, towards(next, afterNext)));
   });
   return path;
+}
+
+const dummy = new THREE.Object3D();      // helper that turns position + direction into a matrix
+const target = new THREE.Vector3();
+
+/** Moves everything in the list along its route, looking ahead. Also used by people.js. */
+export function moveAlong(list, meshes, dt) {
+  const matrices = meshes[0].instanceMatrix;             // shared by all parts of one kind
+  list.forEach((item, i) => {
+    item.distance = (item.distance + item.speed * dt) % item.length;
+    const t = item.distance / item.length;               // 0..1 along the route
+    item.route.getPointAt(t, dummy.position);
+    // Walkers sink a little when their legs are apart, so the feet stay on the ground
+    if (item.hop) dummy.position.y -= item.hop * (1 - Math.abs(Math.sin(item.distance * Math.PI / STEP)));
+    dummy.lookAt(target.copy(dummy.position).add(item.route.getTangentAt(t)));
+    dummy.updateMatrix();
+    dummy.matrix.toArray(matrices.array, i * 16);
+  });
+  matrices.needsUpdate = true;
 }
 
 /**
@@ -57,7 +77,7 @@ export function createTraffic(scene, blocks) {
 
   blocks.forEach(({ land }, i) => {
     for (const [lane, speed] of [[CURB_LANE, 6], [INNER_LANE, 9]]) {
-      const route = loopAround(land, lane);
+      const route = loopAround(grow(land, lane), ROAD_Y, 2 + lane);
       addCars(route, Math.round(route.getLength() / METRES_PER_CAR), speed + (i % 4) * 0.6);
     }
   });
@@ -111,23 +131,9 @@ export function createTraffic(scene, blocks) {
     for (const mesh of meshes[type]) mesh.frustumCulled = false;
   }
 
-  const dummy = new THREE.Object3D();
-  const target = new THREE.Vector3();
-
   return {
     update(dt, night) {
-      for (const type in cars) {
-        const matrices = meshes[type][0].instanceMatrix; // shared by all parts of this type
-        cars[type].forEach((car, i) => {
-          car.distance = (car.distance + car.speed * dt) % car.length;
-          const t = car.distance / car.length;           // 0..1 along the route
-          car.route.getPointAt(t, dummy.position);
-          dummy.lookAt(target.copy(dummy.position).add(car.route.getTangentAt(t)));
-          dummy.updateMatrix();
-          dummy.matrix.toArray(matrices.array, i * 16);
-        });
-        matrices.needsUpdate = true;
-      }
+      for (const type in cars) moveAlong(cars[type], meshes[type], dt);
       materials.headlight.color.setHex(0x9a9a90).lerp(HEADLIGHT_ON, night);
       materials.taillight.color.setHex(0x5c1010).lerp(TAILLIGHT_ON, night);
       materials.beam.opacity = 0.5 * night;

@@ -20,6 +20,7 @@ const COLORS = {
 };
 const FLOOR_HEIGHT = 3;
 const WINDOW_SPACING = 3.5;
+const LABEL_NEAR = 130;                  // metres from the camera; see addLabel()
 export const CELL_WIDTH = 2.5; // one roof grid cell holds one panel (2 m wide, about 1 m deep when tilted)
 export const CELL_DEPTH = 2;
 
@@ -175,11 +176,19 @@ export function createBuilder(scene) {
     addRoofOn(land, height);
   }
 
-  /** Name floating above a place; a Sprite always faces the camera. */
+  /**
+   * Name floating above a place; a Sprite always faces the camera.
+   * Closer than LABEL_NEAR it shrinks, so on the screen it never grows and hides the building.
+   */
   function addLabel(text, color, y) {
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: createLabelTexture(text, color) }));
-    label.scale.set(28, 7, 1);
     label.position.set(frame.x, y, frame.z);
+    label.scale.set(28, 7, 1);
+    label.onBeforeRender = (renderer, currentScene, camera) => {
+      const size = Math.min(1, camera.position.distanceTo(label.position) / LABEL_NEAR);
+      label.scale.set(28 * size, 7 * size, 1);
+      label.updateMatrixWorld();
+    };
     scene.add(label);
   }
 

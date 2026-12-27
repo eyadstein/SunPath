@@ -9,8 +9,10 @@ import { createEnergy } from './energy.js';
 import { initPanels } from './panels.js';
 import { createInspector } from './inspect.js';
 import { createTraffic } from './traffic.js';
+import { createPeople } from './people.js';
 import { createClouds } from './clouds.js';
 import { createLook } from './look.js';
+import { createDashboard } from './dashboard.js';
 import { initUI } from './ui.js';
 
 // --- Scene, camera, renderer -------------------------------------------
@@ -59,11 +61,13 @@ addEventListener('resize', () => {
 // --- Modules -------------------------------------------------------------
 const city = createCity(scene);                                   // Task 3
 const traffic = createTraffic(scene, city.blocks);
+const people = createPeople(scene, city.blocks);
 const clouds = createClouds(scene);
 const sun = createSun(scene);                                     // Task 4
 const energy = createEnergy(city.obstacles);
 const panels = initPanels(scene, camera, renderer, city, clouds, energy); // Task 5
 const inspector = createInspector({ scene, canvas: renderer.domElement, city, panels, energy, look });
+const dashboard = createDashboard({ panels, energy });
 const ui = initUI();                                              // Task 6
 
 // --- Render loop ---------------------------------------------------------
@@ -78,12 +82,17 @@ function animate() {
   // 0 in daylight, 1 at night, changing smoothly while the sun crosses the horizon
   const night = 1 - THREE.MathUtils.smoothstep(sun.getDirection().y, -0.1, 0.1);
   city.update(night);                           // windows, street lamps, minaret
-  const moveDt = ui.state.playing ? dt : 0;     // Pause also stops the cars and clouds
-  traffic.update(moveDt, night);
+  const moveDt = ui.state.playing ? dt * ui.state.speed : 0; // clouds slow down and pause with the time
+  // Even at 0.1x the sun runs 60 times faster than real time; cars that fast would only flicker. So 0.1x
+  // shows real driving speed, and 1x only 2 times that instead of 10
+  const driveDt = ui.state.playing ? dt * 2 ** (1 + Math.log10(ui.state.speed)) : 0;
+  traffic.update(driveDt, night);
+  people.update(driveDt);
   clouds.update(ui.state.month, dt, moveDt, night);
 
   panels.update(sun.getDirection());            // shade check (raycasting)
   ui.showPower(panels.getTotalPowerKW(), dt);
+  dashboard.update(ui.state.month, ui.state.hour);
   inspector.update(ui.state.month, ui.state.hour, dt); // hover highlight and side panel
 
   look.turn(dt);

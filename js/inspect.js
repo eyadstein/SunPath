@@ -1,5 +1,5 @@
 // inspect.js – exploring the city with the mouse:
-//   hover – the building or lamppost lights up from red (little sun) to green (full sun)
+//   hover – the building or lamppost lights up from red (little sun in a year) to green (full sun)
 //   click – the camera flies to it and the side panel shows its energy; after that,
 //           clicks on its roof squares add or remove solar panels
 import * as THREE from 'three';
@@ -86,8 +86,8 @@ export function createInspector({ scene, canvas, city, panels, energy, look }) {
       }
       glow.visible = hovered !== null && hovered !== selected;
       edges.visible = selected !== null;
-      if (glow.visible) glow.material.color.copy(sunlightColor(energy.rate(hovered, month).sunlight));
-      if (selected) edges.material.color.copy(sunlightColor(energy.rate(selected, month).sunlight));
+      if (glow.visible) glow.material.color.copy(sunlightColor(energy.sunlight(hovered)));
+      if (selected) edges.material.color.copy(sunlightColor(energy.sunlight(selected)));
       info.update(month, hour, dt);
     },
   };

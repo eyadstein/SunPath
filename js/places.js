@@ -225,7 +225,8 @@ function addStadium(b) {
 
 function addMall(b) {
   b.add(box(18, 12, 18), material.glass, 0, 6, 0);
-  for (const y of [4, 8, 11.7]) b.add(box(18.4, 0.6, 18.4), material.white, 0, y, 0); // floor bands
+  // Floor bands. The top one ends 0.1 above the glass: at the same height the two would flicker (z-fighting)
+  for (const y of [4, 8, 11.8]) b.add(box(18.4, 0.6, 18.4), material.white, 0, y, 0);
   b.addRoof(0, 12, 0, 18, 18);
   b.add(new THREE.SphereGeometry(3.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), material.glass, 0, 12.3, 0); // skylight
   for (const side of [-1, 1]) b.add(box(9, 1.8, 0.4), material.warmLight, 0, 6, side * 9.3);            // signs

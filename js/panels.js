@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CELL_WIDTH, CELL_DEPTH } from './buildings.js';
-import { CLOUD_LIGHT, PANEL_TILT, panelNormal, panelType } from './energy.js';
+import { CLOUD_LIGHT, panelOutput, panelType, tiltOf } from './energy.js';
 
-const MAX_PANELS = 200;
+export const MAX_PANELS = 200;
 const CHECKS_PER_FRAME = 12;      // shade rays per frame: panels take turns, so many panels stay cheap
 
 const GLOW = {                    // what a panel's colour says
@@ -14,37 +14,43 @@ const GLOW = {                    // what a panel's colour says
   night: new THREE.Color(0x000000),
 };
 
+/** Height of a panel's middle above its spot: a steep panel stands higher, so its low edge clears the roof. */
+const heightOf = ({ depth, lift }, tilt) => Math.max(lift, (depth / 2) * Math.sin(tilt) + 0.1);
+
 /** Metal legs that carry a panel. Made upright, then tilted back, because they hang on the tilted panel. */
-function standGeometry({ width, depth, lift }) {
-  const leg = (x, z) => {
-    const top = -z * Math.tan(PANEL_TILT);       // the panel is higher at the back
-    return new THREE.BoxGeometry(0.07, lift + top, 0.07).translate(x, (top - lift) / 2, z);
+function standGeometry(type, tilt) {
+  const { width, depth } = type, height = heightOf(type, tilt);
+  // `down` = where the leg holds the panel, measured from its middle toward the low edge
+  const leg = (x, down) => {
+    const top = -down * Math.sin(tilt);
+    return new THREE.BoxGeometry(0.07, height + top, 0.07).translate(x, (top - height) / 2, down * Math.cos(tilt));
   };
   const legs = width > 2                          // a big panel has four legs, a small one a single post
     ? [-1, 1].flatMap((side) => [leg(side * width * 0.4, -depth * 0.36), leg(side * width * 0.4, depth * 0.36)])
     : [leg(0, 0)];
-  return mergeGeometries(legs).rotateX(-PANEL_TILT);
+  return mergeGeometries(legs).rotateX(-tilt);
 }
 
 /**
  * Holds the solar panels: one per roof grid cell or lamppost. inspect.js calls toggle() on a click.
  * Rays go from the panels toward the sun: a building in the way = shaded
- * (red, no power), a cloud in the way = yellow (a quarter of the power), nothing = sunlit (green).
+ * (red, only light from the sky), a cloud in the way = yellow (a quarter of the power), nothing = sunlit (green).
  * @param {{ roofs: THREE.Mesh[], obstacles: THREE.Object3D[], lamps: object }} city  from createCity()
  * @param {{ mesh: THREE.InstancedMesh }} clouds  from createClouds()
  * @param {object} energy  from createEnergy()
- * @returns {{ pick, toggle, list, version, update(sunDir:THREE.Vector3):void, getTotalPowerKW():number }}
+ * @returns {{ pick, toggle, fill, clear, setTilt, list, version, update(sunDir:THREE.Vector3):void, getTotalPowerKW():number }}
  */
 export function initPanels(scene, camera, renderer, city, clouds, energy) {
-  const panels = [];                       // { mesh, normal, power, state, spot }
-  let version = 0;                         // changes when a panel is added or removed
+  const panels = [];                       // { mesh, power, state, spot }
+  let version = 0;                         // changes when a panel is added, removed or tilted
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const clickTargets = [...city.roofs, ...city.obstacles, city.lamps.hitZone];
   let nextCheck = 0;                       // panel whose turn it is in update()
 
   // Shared by all panels of one type
-  const shapes = new Map(); // type -> { panel, stand }
+  const shapes = new Map(); // type -> its panel
+  const stands = new Map(); // type and tilt -> its legs
   function shapeOf(type) {
     if (!shapes.has(type)) {
       const panel = new THREE.BoxGeometry(type.width, 0.08, type.depth);
@@ -52,7 +58,7 @@ export function initPanels(scene, camera, renderer, city, clouds, energy) {
         const { uv } = panel.attributes;
         for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2, uv.getY(i) / 2);
       }
-      shapes.set(type, { panel, stand: standGeometry(type) });
+      shapes.set(type, panel);
     }
     return shapes.get(type);
   }
@@ -83,6 +89,24 @@ export function initPanels(scene, camera, renderer, city, clouds, energy) {
     version++;
   }
 
+  /** Puts a panel on every empty spot of a building, until the city's limit is reached. */
+  function fill(owner) {
+    const taken = new Set(panels.map((p) => p.spot));
+    for (const spot of owner.spots) {
+      if (panels.length >= MAX_PANELS) break;
+      if (!taken.has(spot)) placePanel(spot);
+    }
+    version++;
+  }
+
+  /** Takes all panels away from a building. */
+  function clear(owner) {
+    for (let i = panels.length - 1; i >= 0; i--) { // backwards, because removing shifts the rest
+      if (panels[i].spot.owner === owner) removePanel(i);
+    }
+    version++;
+  }
+
   // Where a clicked panel stands, or where a new one would go
   function spotOf({ object, point, face, instanceId }) {
     if (object === city.lamps.hitZone) return city.lamps.tops[instanceId]; // which lamppost of the InstancedMesh
@@ -97,19 +121,33 @@ export function initPanels(scene, camera, renderer, city, clouds, energy) {
   }
 
   function placePanel(spot) {
-    const type = panelType(spot.owner);
-    const shape = shapeOf(type);
-    const mesh = new THREE.Mesh(shape.panel, new THREE.MeshPhongMaterial({
+    const mesh = new THREE.Mesh(shapeOf(panelType(spot.owner)), new THREE.MeshPhongMaterial({
       map: texture, shininess: 90, specular: 0x666666, emissive: GLOW.sunny, emissiveIntensity: 0.45,
     }));
-    // Turn with the building (YXZ: turn first, then tilt), so its front looks as far south as the walls allow
-    mesh.rotation.set(PANEL_TILT, spot.angle, 0, 'YXZ');
-    mesh.position.set(spot.x, spot.y + type.lift, spot.z);
     mesh.castShadow = true;
-    mesh.add(new THREE.Mesh(shape.stand, metal));
+    mesh.add(new THREE.Mesh(undefined, metal)); // its legs, made in lean()
+    lean(mesh, spot);
     scene.add(mesh);
 
-    panels.push({ mesh, normal: panelNormal(spot.angle), power: 0, state: 'night', spot });
+    panels.push({ mesh, power: 0, state: 'night', spot });
+  }
+
+  /** Gives a panel the tilt of its building. */
+  function lean(mesh, spot) {
+    const type = panelType(spot.owner), degrees = tiltOf(spot.owner);
+    const tilt = degrees * Math.PI / 180, key = `${type.name} ${degrees}`;
+    if (!stands.has(key)) stands.set(key, standGeometry(type, tilt));
+    mesh.children[0].geometry = stands.get(key);
+    // Turn with the building (YXZ: turn first, then tilt), so its front looks as far south as the walls allow
+    mesh.rotation.set(tilt, spot.angle, 0, 'YXZ');
+    mesh.position.set(spot.x, spot.y + heightOf(type, tilt), spot.z);
+  }
+
+  /** Tilts all panels of a building, the ones that come later too. In degrees. */
+  function setTilt(owner, degrees) {
+    owner.tilt = degrees;
+    for (const { mesh, spot } of panels) if (spot.owner === owner) lean(mesh, spot);
+    version++;
   }
 
   // The grid cell of a roof that contains a point (the edge strip belongs to the nearest cell)
@@ -124,7 +162,7 @@ export function initPanels(scene, camera, renderer, city, clouds, energy) {
   }
 
   return {
-    pick, toggle, list: panels,
+    pick, toggle, fill, clear, setTilt, list: panels,
     version: () => version,
 
     // Raycasting #2: from each panel toward the sun, first the buildings, then the clouds
@@ -144,10 +182,9 @@ export function initPanels(scene, camera, renderer, city, clouds, energy) {
         raycaster.set(p.mesh.position, sunDir);
         const cloudy = !shaded && raycaster.intersectObject(clouds.mesh).length > 0;
 
-        // A panel makes the most when it faces the sun straight on: cos(angle) = normal · sun direction
         p.state = shaded ? 'shaded' : cloudy ? 'cloudy' : 'sunny';
-        const light = { shaded: 0, cloudy: CLOUD_LIGHT, sunny: 1 }[p.state];
-        p.power = panelType(p.spot.owner).kw * Math.max(0, p.normal.dot(sunDir)) * light;
+        const light = energy.liveLight(p.spot, sunDir, shaded) * (cloudy ? CLOUD_LIGHT : 1);
+        p.power = panelOutput(p.spot.owner) * light;
         p.mesh.material.emissive.copy(GLOW[p.state]);
       }
     },

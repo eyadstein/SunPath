@@ -16,20 +16,79 @@
   </script>
 </head>
 <body>
-  <!-- HUD and controls (owned by js/ui.js, Task 6) -->
-  <div id="hud">
-    <h1>SunPath</h1>
-    <label>Hour <span id="hour-label"></span> <input id="hour" type="range" min="5" max="22" step="0.1" value="12" /></label>
-    <label>Month <span id="month-label"></span> <input id="month" type="range" min="1" max="12" step="1" value="6" /></label>
-    <button id="play">Pause</button>
-    <p class="hint">Point at a building or a lamppost to see how much sun it gets. Click it to see its energy, then click its roof squares to add or remove solar panels. Arrow keys look around.</p>
-    <p class="scale"><span>Little sun</span><i></i><span>Full sun</span></p>
-    <p class="legend">Panels: <span class="sunny">Sunny</span> <span class="cloudy">Cloud</span> <span class="shaded">Shade</span></p>
-    <p>Power: <span id="power">0.00</span> kW</p>
-    <p>Energy today: <span id="energy">0.00</span> kWh</p>
+  <!-- Energy of the whole city (numbers by js/ui.js, the rest by js/dashboard.js) -->
+  <section id="city" class="card" aria-label="City energy">
+    <header>
+      <h1>SunPath</h1>
+      <button id="help-open" class="round" popovertarget="help" aria-label="Help">?</button>
+    </header>
+    <div class="pair">
+      <div><b><span id="power">0.00</span> kW</b><span>power now</span></div>
+      <div><b><span id="energy">0.00</span> kWh</b><span>energy today</span></div>
+    </div>
+    <div class="states">
+      <span class="sunny"><b id="city-sunny">0</b> sunny</span>
+      <span class="cloudy"><b id="city-cloudy">0</b> cloud</span>
+      <span class="shaded"><b id="city-shaded">0</b> shade</span>
+    </div>
+    <p id="city-note"></p>
+    <figure id="city-chart" hidden>
+      <figcaption><span id="city-title"></span><span id="city-peak"></span></figcaption>
+      <svg viewBox="0 0 170 48" preserveAspectRatio="none" aria-hidden="true"><g id="city-bars"></g><path id="city-now" d="M0 0V48" /></svg>
+      <div class="axis"><span>05:00</span><span>22:00</span></div>
+    </figure>
+    <p class="scale"><span>Little sun</span><i></i><span>Full sun all year</span></p>
+  </section>
+
+  <!-- Time controls (js/ui.js, Task 6) -->
+  <section id="timeline" class="card" aria-label="Time">
+    <div class="day">
+      <button id="play" class="round" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z" /><path class="start" d="M8 5l11 7-11 7z" /></svg>
+      </button>
+      <output id="hour-label" for="hour"></output>
+      <div id="track">
+        <input id="hour" type="range" min="5" max="22" step="0.1" value="12" aria-label="Hour" />
+        <span class="mark rise">Sunrise <b id="rise-label"></b></span>
+        <span class="mark set">Sunset <b id="set-label"></b></span>
+      </div>
+      <select id="month" aria-label="Month" autocomplete="off">
+        <option value="1">January</option>
+        <option value="2">February</option>
+        <option value="3">March</option>
+        <option value="4">April</option>
+        <option value="5">May</option>
+        <option value="6" selected>June</option>
+        <option value="7">July</option>
+        <option value="8">August</option>
+        <option value="9">September</option>
+        <option value="10">October</option>
+        <option value="11">November</option>
+        <option value="12">December</option>
+      </select>
+      <select id="speed" aria-label="Speed of time" title="Speed of time" autocomplete="off">
+        <option value="1" selected>1x</option>
+        <option value="0.5">0.5x</option>
+        <option value="0.25">0.25x</option>
+        <option value="0.1">0.1x</option>
+      </select>
+    </div>
+  </section>
+
+  <!-- Opens by itself on the first visit, later with the ? button -->
+  <div id="help" class="card" popover aria-labelledby="help-title">
+    <h2 id="help-title">How it works</h2>
+    <dl>
+      <dt>See the sunlight</dt><dd>Point at a building or a lamppost. Red gets little sun over the year, green gets full sun.</dd>
+      <dt>Place panels</dt><dd>Click a building, then click squares on its roof or press Fill roof. The green mark on the angle slider is the best angle.</dd>
+      <dt>Move the sun</dt><dd>Drag the hour or pick a month. The yellow arc in the sky is the sun's path in that month.</dd>
+      <dt>Look around</dt><dd>Drag to rotate, right-drag to move, scroll to zoom. Arrow keys turn your view.</dd>
+    </dl>
+    <button class="action" popovertarget="help" popovertargetaction="hide">Start exploring</button>
   </div>
+
   <!-- Side panel of the selected building (filled and animated by js/infopanel.js) -->
-  <aside id="info" aria-label="Selected building" inert>
+  <aside id="info" class="card" aria-label="Selected building" inert>
     <header>
       <svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><path id="info-icon" /></svg>
       <div><h2 id="info-title"></h2><p id="info-about"></p></div>
@@ -43,26 +102,41 @@
         <g id="info-sun"><circle class="halo" r="15" /><circle class="core" r="7.5" /></g>
       </svg>
       <div class="score"><strong id="info-sunlight"></strong><span id="info-word"></span></div>
-      <div class="times"><span id="info-rise"></span><span class="key"><i class="lit"></i>in the sun <i></i>in the shade</span><span id="info-set"></span></div>
+      <div class="times"><span id="info-rise"></span><span class="key"><i class="lit"></i>sun <i></i>shade <span id="info-day"></span></span><span id="info-set"></span></div>
     </section>
 
     <section>
-      <h3 id="info-month"></h3>
+      <h3>Energy over a whole year</h3>
       <div class="pair">
         <div><b id="info-need"></b><span>it needs</span></div>
         <div><b id="info-made"></b><span>your panels make</span></div>
       </div>
       <div class="battery" id="info-battery"><i></i><em id="info-covered"></em></div>
       <p id="info-advice"></p>
+      <figure>
+        <figcaption><b id="info-month"></b><span id="info-month-energy"></span></figcaption>
+        <div id="info-year">
+          <svg viewBox="0 0 288 72" aria-hidden="true"><g id="info-bars"></g></svg>
+          <div id="info-letters" aria-hidden="true"></div>
+        </div>
+        <div class="key"><span><i class="made"></i>your panels</span><span><i></i>full roof</span><span><i class="need"></i>it needs</span></div>
+      </figure>
     </section>
 
     <section>
       <div class="kind">
         <svg id="info-kind" viewBox="0 0 64 44" aria-hidden="true"></svg>
         <div><h3 id="info-type"></h3><p id="info-size"></p></div>
-        <div class="each"><b id="info-average"></b><span>average each</span></div>
+        <div class="each"><b id="info-average"></b><span>each per year</span></div>
+      </div>
+      <div class="tilt">
+        <div class="row"><label for="info-tilt">Panel angle</label><output id="info-angle" for="info-tilt"></output></div>
+        <!-- The green mark on the slider is the best angle -->
+        <div id="info-angles"><input id="info-tilt" type="range" min="0" max="60" step="1"></div>
+        <div class="row"><div><b id="info-best"></b><span id="info-loss"></span></div><button id="info-use" class="action plain">Use it</button></div>
       </div>
       <div class="tiles" id="info-tiles"></div>
+      <div class="actions"><button id="info-fill" class="action"></button><button id="info-clear" class="action plain"></button></div>
       <div class="live"><span><i id="info-pulse"></i><b id="info-now"></b> right now</span><span id="info-count"></span></div>
     </section>
     <p class="tip" id="info-tip"></p>
