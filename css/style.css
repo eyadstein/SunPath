@@ -1,13 +1,249 @@
-/* Global layout: full-screen canvas with a floating HUD */
-html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, sans-serif; }
-canvas { display: block; }
-
-#hud {
-  position: absolute; top: 12px; left: 12px;
-  padding: 12px 16px; border-radius: 8px;
-  background: rgba(20, 24, 32, 0.75); color: #f5f1e6;
-  display: flex; flex-direction: column; gap: 6px; min-width: 220px;
+/* Global layout: full-screen canvas with floating cards */
+@font-face {
+  font-family: Geist; font-weight: 100 900; font-display: swap;
+  src: url('https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.2.5/files/geist-latin-wght-normal.woff2') format('woff2');
 }
-#hud h1 { margin: 0 0 4px; font-size: 18px; color: #ffb703; }
-#hud label { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
-#hud p { margin: 0; font-size: 14px; }
+:root {
+  --sun: #ffc233; --leaf: #35c9a5; --cloud: #ffc21a; --shade: #e63946;
+  --text: #f3f6fa; --quiet: #9fb0c6; --line: rgba(255, 255, 255, 0.09); --well: #0a111c; --edge: #3d516c;
+  --gap: 12px; --side: 320px;                /* distance to the window edge, width of the building panel */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+html, body { margin: 0; height: 100%; overflow: hidden; font-family: Geist, system-ui, sans-serif; }
+canvas { display: block; }
+::selection { background: var(--sun); color: #131e30; }
+
+.card {
+  box-sizing: border-box; border-radius: 16px; border: 1px solid var(--line);
+  background: linear-gradient(170deg, #22344d 0%, #131e30 46%, #0f1826 100%);
+  box-shadow: 0 18px 50px rgba(5, 10, 20, 0.45);
+  color: var(--text); font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums;
+}
+.card button { font: inherit; cursor: pointer; }
+.card :focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+
+.round {
+  display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.09); color: var(--text); transition: background 0.2s, transform 0.15s;
+}
+.round:hover { background: rgba(255, 255, 255, 0.17); }
+.round:active, .action:active:not(:disabled) { transform: scale(0.96); }
+
+.action {
+  padding: 8px 14px; border: 0; border-radius: 10px; background: var(--sun); color: #1a2436; font-weight: 600 !important;
+  transition: background 0.2s, transform 0.15s;
+}
+.action:hover:not(:disabled) { background: #ffd166; }
+.action.plain { background: rgba(255, 255, 255, 0.09); color: var(--text); }
+.action.plain:hover:not(:disabled) { background: rgba(255, 255, 255, 0.17); }
+.card .action:disabled { background: rgba(255, 255, 255, 0.04); color: #7d8fa8; cursor: default; }
+
+/* Energy of the whole city */
+#city { position: absolute; top: var(--gap); left: var(--gap); width: 264px; padding: 12px 16px 14px; }
+#city header { display: flex; align-items: center; justify-content: space-between; margin-right: -4px; }
+#city h1 { margin: 0; font-size: 17px; letter-spacing: -0.01em; color: var(--sun); }
+#help-open { width: 30px; height: 30px; font-weight: 600; }
+#city p { margin: 0; font-size: 13px; color: var(--quiet); text-wrap: balance; }
+#city .pair { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 14px; }
+#city .pair b { display: block; font-size: 21px; line-height: 1.2; letter-spacing: -0.02em; white-space: nowrap; }
+#city .pair div > span { font-size: 13px; color: var(--quiet); }
+/* What the panel colours mean (same colours as in js/panels.js), and how many panels have each */
+#city .states { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; color: var(--quiet); }
+#city .states b { color: var(--text); }
+#city .states span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; }
+#city .sunny::before { background: var(--leaf); }
+#city .cloudy::before { background: var(--cloud); }
+#city .shaded::before { background: var(--shade); }
+/* Power hour by hour; the line is the time now */
+#city figure { margin: 12px 0 0; }
+#city figcaption, #city .axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--quiet); }
+#city figure svg { display: block; width: 100%; height: 48px; margin: 6px 0 3px; border-bottom: 1px solid var(--edge); overflow: visible; }
+#city-bars rect { fill: var(--sun); }
+#city-now { stroke: var(--text); stroke-width: 2; vector-effect: non-scaling-stroke; }
+/* Hover colours: how much sun a building gets (same colours as in js/infopanel.js) */
+#city .scale { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; }
+#city .scale i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(to right, #f90606, #f9f906, #06f906); }
+
+/* Time: a small bar in the bottom left corner */
+#timeline {
+  position: absolute; left: var(--gap); bottom: var(--gap); padding: 12px 16px;
+  width: min(610px, 100% - 2 * var(--gap)); user-select: none;
+}
+#timeline .day { display: flex; align-items: center; gap: 14px; }
+#play { width: 42px; height: 42px; background: var(--sun); color: #1a2436; }
+#play:hover { background: #ffd166; }
+#play svg { width: 22px; height: 22px; fill: currentColor; }
+#play .start, #play.paused .pause { display: none; }
+#play.paused .start { display: block; }
+#hour-label { min-width: 72px; font-size: 27px; font-weight: 600; letter-spacing: -0.02em; }
+
+/* The slider's thumb is 18px wide, so its middle travels from 9px to 100% - 9px */
+#track { --from: calc(9px + (100% - 18px) * var(--rise)); --to: calc(9px + (100% - 18px) * var(--set)); position: relative; flex: 1; height: 42px; }
+#hour, #info-tilt {
+  appearance: none; display: block; width: 100%; height: 24px; margin: 0; background: none; cursor: grab;
+}
+#hour:active, #info-tilt:active { cursor: grabbing; }
+#track::before {
+  content: ''; position: absolute; top: 9px; left: 0; right: 0; height: 6px; border-radius: 3px; pointer-events: none;
+  background: linear-gradient(90deg, var(--edge) var(--from), #f4934a var(--from), var(--sun) calc(var(--from) + 14%), var(--sun) calc(var(--to) - 14%), #f4934a var(--to), var(--edge) var(--to));
+}
+#hour, #info-tilt { position: relative; z-index: 1; }
+#hour::-webkit-slider-thumb, #info-tilt::-webkit-slider-thumb {
+  appearance: none; width: 18px; height: 18px; border: 3px solid var(--sun); border-radius: 50%; background: #fff3cf;
+  box-shadow: 0 2px 6px rgba(5, 10, 20, 0.5);
+}
+#hour::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 3px solid var(--sun); border-radius: 50%; background: #fff3cf; }
+#info-tilt::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 3px solid var(--sun); border-radius: 50%; background: #fff3cf; }
+#track .mark { position: absolute; top: 24px; font-size: 12px; color: var(--quiet); white-space: nowrap; }
+#track .mark b { font-weight: 600; color: var(--text); }
+/* Below the sunrise and the sunset, but pushed apart when a short day leaves no room for both */
+#track .rise { left: min(var(--from), 50% - 82px); }
+#track .set { right: min(100% - var(--to), 50% - 82px); }
+
+#timeline select {
+  appearance: none; flex: none; height: 34px; padding: 0 32px 0 12px; border: 0; border-radius: 10px;
+  color: var(--text); color-scheme: dark; font: inherit; font-weight: 600; cursor: pointer; transition: background-color 0.2s;
+  background: var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%239fb0c6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.500 6 8l3.500-3.500'/%3E%3C/svg%3E") no-repeat right 11px center / 12px;
+}
+#timeline select:hover { background-color: #1b2a40; }
+#timeline option { background: #131e30; color: var(--text); }
+
+#help { inset: var(--gap) auto auto calc(264px + 2 * var(--gap)); width: 340px; margin: 0; padding: 18px 20px 20px; }
+#help h2 { margin: 0 0 12px; font-size: 19px; letter-spacing: -0.01em; }
+#help dl { margin: 0 0 18px; }
+#help dt { font-weight: 600; }
+#help dd { margin: 2px 0 12px; color: var(--quiet); text-wrap: pretty; }
+
+/* Side panel of the selected building */
+#info {
+  position: absolute; top: var(--gap); right: var(--gap); width: var(--side);
+  max-height: calc(100% - 24px); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #41536b transparent;
+  transform: translateX(calc(100% + 24px)); visibility: hidden;
+  transition: transform 0.35s cubic-bezier(0.5, 0, 0.8, 0.4), visibility 0s 0.35s;
+}
+#info.open { transform: none; visibility: visible; transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1); }
+#info h2, #info h3, #info p { margin: 0; }
+#info p, #info span { color: var(--quiet); font-size: 13px; }
+
+#info header { display: flex; align-items: center; gap: 12px; padding: 16px 16px 4px; }
+#info header div { flex: 1; min-width: 0; }
+#info h2 { font-size: 19px; line-height: 1.2; letter-spacing: -0.01em; }
+#info .badge { width: 24px; height: 24px; padding: 9px; border-radius: 12px; background: rgba(255, 194, 51, 0.14); fill: var(--sun); }
+#info-close {
+  align-self: flex-start; width: 32px; height: 32px; border: 0; border-radius: 10px; background: transparent;
+  color: var(--quiet); font-size: 22px; line-height: 1; cursor: pointer; transition: background 0.2s, color 0.2s, transform 0.3s;
+}
+#info-close:hover { background: var(--line); color: #fff; transform: rotate(90deg); }
+
+#info section { padding: 12px 16px 14px; }
+#info section + section { border-top: 1px solid var(--line); }
+#info h3 { font-size: 14px; font-weight: 600; }
+
+/* Sun arc */
+#info .sun { position: relative; padding-top: 6px; }
+#info .sun svg { display: block; width: 100%; overflow: visible; }
+#info-arc path { fill: none; stroke-width: 12; stroke: #33455e; transition: stroke 0.5s; }
+#info-sun { transition: opacity 0.4s; }
+#info-sun .core { fill: #fff3cf; stroke: var(--sun); stroke-width: 3; }
+#info-sun .halo { fill: var(--sun); opacity: 0.35; animation: halo 2.4s ease-in-out infinite; }
+#info .score { position: absolute; left: 0; right: 0; top: 78px; display: grid; justify-items: center; }
+#info .score strong { font-size: 46px; line-height: 1; letter-spacing: -0.03em; }
+#info .score span { margin-top: 3px; font-weight: 600; transition: color 0.4s; }
+#info .times { display: flex; justify-content: space-between; margin-top: 4px; }
+#info .key { font-size: 12px; }
+#info .key i { display: inline-block; width: 8px; height: 8px; margin: 0 4px 0 6px; border-radius: 2px; background: #33455e; }
+#info .key .lit { background: var(--sun); }
+
+/* Energy balance */
+#info .pair { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 10px; }
+#info .pair span, #info .each span { display: block; }
+#info .pair b { font-size: 21px; letter-spacing: -0.01em; }
+#info .pair div + div { text-align: right; }
+#info .pair div + div b { color: var(--leaf); }
+#info .battery { position: relative; height: 30px; margin-right: 6px; border-radius: 9px; background: #0a111c; box-shadow: inset 0 0 0 1.5px #3d516c; }
+#info .battery::after { content: ''; position: absolute; right: -6px; top: 9px; width: 4px; height: 12px; border-radius: 0 3px 3px 0; background: #3d516c; }
+#info .battery i {
+  position: absolute; inset: 4px; width: calc((100% - 8px) * var(--level, 0)); border-radius: 6px; overflow: hidden;
+  background: linear-gradient(90deg, #1f8f7c, var(--leaf)); transition: width 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#info .battery.charging i::after {
+  content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.4) 50%, transparent 70%);
+  animation: charge 1.8s linear infinite;
+}
+#info .battery em { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-weight: 700; text-shadow: 0 1px 3px #0a111c; }
+#info .battery.full { box-shadow: inset 0 0 0 1.5px var(--leaf), 0 0 22px rgba(53, 201, 165, 0.45); transition: box-shadow 0.6s; }
+#info-advice { margin-top: 9px !important; }
+/* Month by month */
+#info figure { margin: 14px 0 0; }
+#info figcaption { display: flex; justify-content: space-between; margin-bottom: 6px; }
+#info #info-month-energy { color: var(--text); }
+#info-year svg { display: block; width: 100%; border-bottom: 1px solid var(--edge); }
+#info-bars .chosen { fill: rgba(255, 255, 255, 0.08); }
+#info-bars .full { fill: #5b79a6; }
+#info-bars .made { fill: var(--leaf); }
+#info-bars .need { fill: none; stroke: var(--text); stroke-width: 2; }
+#info-letters { display: grid; grid-template-columns: repeat(12, 1fr); padding-top: 3px; text-align: center; }
+#info #info-letters span { font-size: 12px; }
+#info #info-letters .chosen { color: var(--text); font-weight: 600; }
+#info figure .key { display: flex; justify-content: space-between; margin-top: 6px; }
+#info figure .key span { font-size: 12px; }
+#info figure .key i { margin-left: 0; background: #5b79a6; }
+#info figure .key .made { background: var(--leaf); }
+#info figure .key .need { width: 12px; height: 2px; vertical-align: 3px; background: var(--text); }
+
+/* Panels */
+#info .kind { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+#info .kind p { font-size: 12px; }
+#info .kind > div:nth-child(2) { flex: 1; }
+#info .kind svg { width: 58px; height: 40px; flex: none; }
+#info .each { text-align: right; }
+#info .each b { font-size: 16px; }
+#info .each span { font-size: 12px; }
+/* Panel angle: a slider like the one for the time, with a green mark at the best angle */
+#info .tilt { margin-top: 12px; }
+#info .tilt .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#info .tilt label, #info .tilt b { font-weight: 600; }
+#info .tilt output { font-size: 16px; font-weight: 700; }
+#info .tilt .row div > * { display: block; }
+#info .tilt .action { flex: none; }
+#info-angles { position: relative; margin: 2px 0 4px; }
+#info-angles::before { content: ''; position: absolute; top: 9px; left: 0; right: 0; height: 6px; border-radius: 3px; background: var(--edge); }
+#info-angles::after {
+  content: ''; position: absolute; top: 4px; left: calc(9px + (100% - 18px) * var(--best) - 2px); width: 4px; height: 16px;
+  border-radius: 2px; background: var(--leaf);
+}
+#info .tiles { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 10px; }
+#info .tiles i { width: 13px; height: 9px; border-radius: 2px; background: #26374f; transition: background 0.4s; }
+#info .tiles i[class] { animation: pop 0.45s cubic-bezier(0.34, 1.8, 0.64, 1); }
+#info .tiles .sunny { background: var(--leaf); }
+#info .tiles .cloudy { background: var(--cloud); }
+#info .tiles .shaded { background: var(--shade); }
+#info .tiles .night { background: #5b79a6; }
+#info .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+#info .live { display: flex; justify-content: space-between; align-items: baseline; }
+#info .live b { font-size: 16px; color: #f3f6fa; }
+#info-pulse { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #52657f; }
+#info-pulse.on { background: var(--leaf); animation: pulse 1.6s ease-out infinite; }
+#info .tip { padding: 0 16px 16px; }
+
+/* A newly selected building: its parts come in one after another */
+#info.open.fresh > * { animation: arrive 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+#info.fresh > :nth-child(2) { animation-delay: 0.07s; }
+#info.fresh > :nth-child(3) { animation-delay: 0.14s; }
+#info.fresh > :nth-child(4) { animation-delay: 0.21s; }
+#info.fresh > :nth-child(5) { animation-delay: 0.28s; }
+
+@keyframes arrive { from { opacity: 0; transform: translateX(26px); } }
+@keyframes pop { from { transform: scale(0); } }
+@keyframes halo { 50% { transform: scale(1.35); opacity: 0.15; } }
+@keyframes charge { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes pulse { from { box-shadow: 0 0 0 0 rgba(53, 201, 165, 0.7); } to { box-shadow: 0 0 0 9px rgba(53, 201, 165, 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .card *, .card *::after { animation: none !important; transition: none !important; }
+}
+
+/* Narrow windows: the building panel ends above the timeline */
+@media (max-width: 966px) {
+  #info { max-height: calc(100% - 104px); }
+}
